@@ -87,7 +87,7 @@ struct ReadFreshTestApp: App {
                     readingCloudSync.setForeground(phase == .active)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: ReadingAnnotationStore.didChange)) { _ in
-                    readingCloudSync.requestSync()
+                    readingCloudSync.requestSync(allowBackgroundCompletion: true)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
                     readingCloudSync.accountChanged()

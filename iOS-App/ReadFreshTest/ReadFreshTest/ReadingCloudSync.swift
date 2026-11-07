@@ -1,6 +1,8 @@
 import CloudKit
+import OSLog
 import SwiftData
 import SwiftUI
+import UIKit
 
 enum ReadingAnnotationKey: Hashable {
     case note(UUID)
@@ -151,12 +153,14 @@ final class ReadingCloudSync {
     private static let lastSyncKey = "readingCloudLastSync"
     private static let containerID = "iCloud.com.CXD.ReadFreshTest"
     private static let recordType = "ReadingAnnotationV1"
+    private static let logger = Logger(subsystem: "com.CXD.ReadFreshTest", category: "ReadingCloudSync")
 
     private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
     private(set) var status = "等待同步"
     private(set) var lastSync = UserDefaults.standard.object(forKey: lastSyncKey) as? Date
 
     @ObservationIgnored private var isForeground = false
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var hasPendingChange = false
@@ -181,8 +185,7 @@ final class ReadingCloudSync {
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
         if enabled {
-            status = "等待同步"
-            requestSync()
+            requestSync(allowBackgroundCompletion: true)
         } else {
             stop()
             status = "已關閉"
@@ -193,6 +196,8 @@ final class ReadingCloudSync {
         isForeground = active
         if active {
             requestSync()
+        } else if backgroundTask != .invalid {
+            if scheduled != nil { schedule(after: 0) }
         } else {
             scheduled?.cancel()
             scheduled = nil
@@ -204,8 +209,17 @@ final class ReadingCloudSync {
         if isEnabled { requestSync() }
     }
 
-    func requestSync() {
+    func requestSync(allowBackgroundCompletion: Bool = false) {
         guard isEnabled else { return }
+        if allowBackgroundCompletion, backgroundTask == .invalid, (retryNotBefore ?? .distantPast) <= .now {
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Sync reading annotations") { [weak self] in
+                guard let self else { return }
+                scheduled?.cancel()
+                scheduled = nil
+                worker?.cancel()
+                finishBackgroundTask()
+            }
+        }
         status = "等待同步"
         schedule(after: 0.3)
     }
@@ -217,6 +231,13 @@ final class ReadingCloudSync {
         hasPendingChange = false
         retryNotBefore = nil
         clearServerCache()
+        finishBackgroundTask()
+    }
+
+    private func finishBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     private func clearServerCache() {
@@ -225,7 +246,7 @@ final class ReadingCloudSync {
     }
 
     private func schedule(after seconds: TimeInterval) {
-        guard isEnabled, isForeground else { return }
+        guard isEnabled, isForeground || backgroundTask != .invalid else { return }
         guard worker == nil else {
             hasPendingChange = true
             return
@@ -243,14 +264,15 @@ final class ReadingCloudSync {
 
     private func startSync() {
         scheduled = nil
-        guard isEnabled, isForeground, worker == nil else { return }
+        guard isEnabled, isForeground || backgroundTask != .invalid, worker == nil else { return }
         worker = Task { [weak self] in
             guard let self else { return }
             let delay = await run()
             worker = nil
-            let next = hasPendingChange ? 0.3 : delay
+            let needsFollowUp = hasPendingChange && (retryNotBefore ?? .distantPast) <= .now
             hasPendingChange = false
-            schedule(after: next)
+            if !needsFollowUp { finishBackgroundTask() }
+            schedule(after: needsFollowUp ? 0.3 : delay)
         }
     }
 
@@ -259,16 +281,24 @@ final class ReadingCloudSync {
         do {
             try await synchronize()
             try Task.checkCancellation()
-            let now = Date.now
             retryNotBefore = nil
-            lastSync = now
-            UserDefaults.standard.set(now, forKey: Self.lastSyncKey)
-            status = "已同步"
+            if serverRecords.values.contains(where: { !$0.value.isDeleted }) {
+                let now = Date.now
+                lastSync = now
+                UserDefaults.standard.set(now, forKey: Self.lastSyncKey)
+                status = "已同步"
+            } else {
+                lastSync = nil
+                UserDefaults.standard.removeObject(forKey: Self.lastSyncKey)
+                status = "iCloud 目前沒有筆記或畫重點"
+            }
             return 90
         } catch is CancellationError {
             return 30
         } catch {
             guard !Task.isCancelled else { return 30 }
+            let failure = error as NSError
+            Self.logger.error("Sync failed (\(failure.domain, privacy: .public): \(failure.code, privacy: .public))")
             switch error {
             case SyncError.accountUnavailable:
                 status = "等待可用的 iCloud 帳號"
@@ -278,6 +308,8 @@ final class ReadingCloudSync {
                 status = "iCloud 同步尚未完成設定"
             case let cloudError as CKError where cloudError.code == .networkUnavailable || cloudError.code == .networkFailure:
                 status = "等待連線，會自動重試"
+            case let cloudError as CKError where cloudError.code == .permissionFailure:
+                status = "無法存取 iCloud，請檢查系統設定"
             case let cloudError as CKError where cloudError.code == .quotaExceeded:
                 status = "iCloud 空間不足，已保留本機資料"
             default:
@@ -327,8 +359,10 @@ final class ReadingCloudSync {
             clearServerCache()
             if error.code == .zoneNotFound {
                 let result = try await database.modifyRecordZones(saving: [zone], deleting: [])
-                _ = try result.saveResults[zone.zoneID]?.get()
+                guard let saved = result.saveResults[zone.zoneID] else { throw SyncError.invalidRecord }
+                _ = try saved.get()
             }
+            try Task.checkCancellation()
             try await readChanges(from: database)
         }
     }
