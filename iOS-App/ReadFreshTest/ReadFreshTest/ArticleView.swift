@@ -6,14 +6,17 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct ArticleView: View {
     var size: CGSize
     var safeArea: EdgeInsets
     let read : ReadData_v2
+    @Environment(\.modelContext) private var modelContext
     /// View Properties
     @State private var offsetY: CGFloat = 0
     @State private var dayPicker = "綱要"
+    @State private var notesScope: ReadingNoteScope?
     @AppStorage(UserDefaultsDataKeys.fontSize) private var fontSize: Double = 18.0
     @AppStorage(UserDefaultsDataKeys.toggleDarkMode) private var toggleDarkMode = false
     
@@ -26,6 +29,14 @@ struct ArticleView: View {
         }
         return res
     }
+
+    private var headerHeight: CGFloat {
+        max(140, size.height * 0.3) + safeArea.top
+    }
+
+    private var collapsedHeaderHeight: CGFloat {
+        55 + safeArea.top
+    }
     
     var body: some View {
             ScrollViewReader { scrollProxy in
@@ -35,8 +46,12 @@ struct ArticleView: View {
                             .padding(.bottom)
                             .zIndex(1000)
 
-                        DayMessageView(read: read, dayPicker: dayPicker)
+                        DayMessageView(read: read, dayPicker: dayPicker) { excerpt in
+                            openNotes(excerpt: excerpt)
+                        }
+                            .frame(maxWidth: 600, alignment: .leading)
                             .padding(.horizontal)
+                            .frame(maxWidth: .infinity)
                         ForEach(0..<8, id: \.self) { _ in
                             Spacer()
                         }
@@ -48,11 +63,8 @@ struct ArticleView: View {
                                 offsetY = -offset
                             }
                         } onDraggingEnd: { offset, velocity in
-                            let headerHeight = (size.height * 0.3) + safeArea.top
-                            let minimumHeaderHeight = 65 + safeArea.top
-
                             let targetEnd = offset + (velocity * 45)
-                            if targetEnd < (headerHeight - minimumHeaderHeight) && targetEnd > 0 {
+                            if targetEnd < (headerHeight - collapsedHeaderHeight - 10) && targetEnd > 0 {
                                 withAnimation(.interactiveSpring(response: 0.55, dampingFraction: 0.65, blendDuration: 0.65)) {
                                     scrollProxy.scrollTo(ViewIDKeys.scrollviewID, anchor: .top)
                                 }
@@ -68,7 +80,7 @@ struct ArticleView: View {
                         }
                     }
                 }
-                .overlay(
+                .overlay(alignment: .bottomTrailing) {
                     Button {
                         withAnimation {
                             scrollProxy.scrollTo(ViewIDKeys.scrollviewID, anchor: .top)
@@ -83,22 +95,29 @@ struct ArticleView: View {
                             .padding()
                             .foregroundStyle(Color.white.gradient, colorData.themeColor.gradient)
                     }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(EdgeInsets(top: 0, leading: 0, bottom: 50, trailing: 5))
-                        
-                )
+                    .accessibilityLabel("回到頂端")
+                    .padding(.trailing, 5)
+                    .padding(.bottom, 50)
+                }
             }
         .font(.system(size: fontSize))
+        .sheet(item: $notesScope) { scope in
+            ReadingNotesSheet(scope: scope)
+        }
+    }
+
+    private func openNotes(excerpt: String) {
+        let identity = read.readingIdentity(in: modelContext)
+        notesScope = ReadingNoteScope(messageID: identity.messageID, origin: .init(read: read), section: dayPicker,
+                                      legacyMessageIDs: identity.legacyMessageIDs, excerpt: excerpt)
     }
     
     /// Header View
     @ViewBuilder
     func HeaderView() -> some View {
-        let headerHeight = (size.height * 0.3) + safeArea.top
-        let minimumHeaderHeight = 55 + safeArea.top
         /// Converting Offset into Progress
         /// Limiting it to 0 - 1
-        let progress = min(1,max(0,(-offsetY / (headerHeight - minimumHeaderHeight))))
+        let progress = min(1, max(0, -offsetY / (headerHeight - collapsedHeaderHeight)))
         GeometryReader { _ in
             ZStack {
                 UnevenRoundedRectangle(cornerRadii: .init(
@@ -132,7 +151,7 @@ struct ArticleView: View {
                 .padding(.bottom, 10)
             }
             /// Resizing Header
-            .frame(height: (headerHeight + offsetY) < minimumHeaderHeight ? minimumHeaderHeight :  (headerHeight + offsetY), alignment: .bottom)
+            .frame(height: max(collapsedHeaderHeight, headerHeight + offsetY), alignment: .bottom)
             /// Sticking to the Top
             .offset(y: -offsetY)
 

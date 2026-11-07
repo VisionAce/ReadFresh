@@ -8,10 +8,10 @@
 import SwiftUI
 import FirebaseCore
 import FirebaseFirestore
-import FirebaseFirestoreSwift
 import SwiftData
 import UserNotifications
 import FirebaseMessaging
+import CloudKit
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     let gcmMessageIDKey = "gcm.message_id"
@@ -57,13 +57,42 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 struct ReadFreshTestApp: App {
     // register app delegate for Firebase setup
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var readingCloudSync = ReadingCloudSync()
+
+    private static let readingStore = Result {
+        let schema = Schema([ReadData_v2.self])
+        let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+        return try ModelContainer(for: schema, configurations: [configuration])
+    }
     
     var body: some Scene {
         
         WindowGroup {
-            AppStoreVersionView()
+            Group {
+                switch Self.readingStore {
+                case .success(let container):
+                    AppStoreVersionView()
+                        .modelContainer(container)
+                case .failure:
+                    ContentUnavailableView("無法開啟閱讀資料", systemImage: "book.closed",
+                                           description: Text("請重新開啟 App 再試一次。"))
+                }
+            }
+                .environment(readingCloudSync)
+                .task {
+                    readingCloudSync.setForeground(scenePhase == .active)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    readingCloudSync.setForeground(phase == .active)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: ReadingAnnotationStore.didChange)) { _ in
+                    readingCloudSync.requestSync()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
+                    readingCloudSync.accountChanged()
+                }
         }
-        .modelContainer(for: ReadData_v2.self)
         
     }
 }

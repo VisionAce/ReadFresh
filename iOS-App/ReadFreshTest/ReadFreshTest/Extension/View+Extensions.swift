@@ -38,6 +38,7 @@ extension View {
                         imageView.image = window.rootViewController?.view.image(window.frame.size)
                         imageView.contentMode = .scaleAspectFit
                         window.addSubview(imageView)
+                        defer { imageView.removeFromSuperview() }
                         
                         if let rootView = window.rootViewController?.view {
                             let framSize = window.frame.size
@@ -47,12 +48,15 @@ extension View {
                             previousImage.wrappedValue = rootView.image(framSize)
                             /// New One with Updated Trait State
                             activateDarkMode.wrappedValue = newValue
-                            /// Giving some time to complete tje transition
-                            try await Task.sleep(for: .seconds(0.01))
-                            currentImage.wrappedValue = rootView.image(framSize)
-                            /// Removing once all the snapshots has taken
-                            try await Task.sleep(for: .seconds(0.01))
-                            imageView.removeFromSuperview()
+                            do {
+                                // Give SwiftUI time to apply the new appearance before capturing it.
+                                try await Task.sleep(for: .seconds(0.01))
+                                currentImage.wrappedValue = rootView.image(framSize)
+                                try await Task.sleep(for: .seconds(0.01))
+                            } catch {
+                                previousImage.wrappedValue = nil
+                                currentImage.wrappedValue = nil
+                            }
                         }
                     }
 

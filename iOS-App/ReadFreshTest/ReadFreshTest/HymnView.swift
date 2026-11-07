@@ -150,7 +150,7 @@ struct HymnView: View {
                 Text(hymnNotFoundMessage)
             }
             .onChange(of: isActive) { _, newValue in
-                if !newValue {
+                if !newValue && navigationPath.isEmpty {
                     resetHymnPage()
                 }
             }
@@ -177,6 +177,8 @@ struct HymnView: View {
                 numberDisplay
                 keypad
             }
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, hymnBottomBlankSpace)
         }
     }
@@ -420,7 +422,6 @@ struct HymnView: View {
     }
 
     private func resetHymnPage() {
-        navigationPath = NavigationPath()
         mode = .dial
         catalog = .main
         clearDialState()
@@ -549,6 +550,7 @@ private struct HymnDetailView: View {
     @State private var chorusRows: [HymnDB.ChorusRow] = []
     @State private var imageNames: [String] = []
     @State private var displayMode: HymnDisplayMode = .image
+    @State private var isReadingZoomed = false
 
     init(initialSummary: HymnDB.HymnSummary) {
         _summary = State(initialValue: initialSummary)
@@ -563,13 +565,14 @@ private struct HymnDetailView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .padding()
+                .padding(.horizontal)
+                .padding(.vertical, 8)
 
                 Divider()
             }
 
             if displayMode == .image, !imageNames.isEmpty {
-                HymnImageScrollView(imageNames: imageNames)
+                HymnImageScrollView(imageNames: imageNames, isReadingZoomed: $isReadingZoomed)
             } else {
                 ScrollView {
                     LyricsScrollView(summary: summary, rows: rows, chorusRows: chorusRows)
@@ -578,6 +581,22 @@ private struct HymnDetailView: View {
         }
         .navigationTitle("\(catalogName(summary.catalog)) \(summary.number)")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if displayMode == .image, !imageNames.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isReadingZoomed.toggle()
+                    } label: {
+                        Label(isReadingZoomed ? "回到整頁" : "放大閱讀",
+                              systemImage: isReadingZoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")
+                            .labelStyle(.iconOnly)
+                    }
+                }
+            }
+        }
+        .onChange(of: displayMode) { _, mode in
+            if mode == .text { isReadingZoomed = false }
+        }
         .safeAreaInset(edge: .bottom) {
             Color.clear.frame(height: hymnBottomBlankSpace)
         }
@@ -585,6 +604,7 @@ private struct HymnDetailView: View {
     }
 
     private func load() {
+        guard rows.isEmpty else { return }
         rows = HymnDB.shared.getHymn(catalog: summary.catalog, number: summary.number)
         chorusRows = HymnDB.shared.getChorus(catalog: summary.catalog, number: summary.number)
         imageNames = HymnImageProvider.imageNames(for: summary)
@@ -595,42 +615,141 @@ private struct HymnDetailView: View {
 // 🌟 已修正：整合 3D 翻頁特效、並使用 CustomPagingSlider 的 UIPageControl 圓點指示器
 private struct HymnImageScrollView: View {
     let imageNames: [String]
-    
-    @State private var scrollProgress: CGFloat = 0 // 翻頁 Shader 進度
-    @State private var currentPage: Int? = 0       // 🌟 0-based 可選型頁碼（精準對接 iOS 18 原生滾動與圓點控制）
+    @Binding var isReadingZoomed: Bool
+    private let colorData = ColorData()
+
+    @State private var scrollProgress: CGFloat = 0
+    @State private var currentPage: Int? = 0
+
+    private var pageIndex: Int {
+        min(max(currentPage ?? 0, 0), max(imageNames.count - 1, 0))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
-            // 呼叫翻頁特效輪播器
-            PageCurlCarousel(
-                config: .init(curlRadius: 80),
-                scrollProgress: $scrollProgress,
-                currentPage: $currentPage
-            ) { size in
-                ForEach(imageNames, id: \.self) { imageName in
-                    if let url = HymnImageProvider.url(for: imageName),
-                       let image = UIImage(contentsOfFile: url.path) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: size.width, height: size.height)
-                            .background(Color.white)
+            ZStack {
+                PageCurlCarousel(
+                    config: .init(curlRadius: 80),
+                    scrollProgress: $scrollProgress,
+                    currentPage: $currentPage,
+                    tracksSwipePage: !isReadingZoomed
+                ) { size in
+                    ForEach(imageNames, id: \.self) { imageName in
+                        if let image = sheetImage(named: imageName) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: size.width, height: size.height)
+                                .background(Color.white)
+                        }
                     }
                 }
+                .opacity(isReadingZoomed ? 0 : 1)
+                .allowsHitTesting(!isReadingZoomed)
+                .accessibilityHidden(isReadingZoomed)
+
+                if isReadingZoomed, imageNames.indices.contains(pageIndex),
+                   let image = sheetImage(named: imageNames[pageIndex]) {
+                    ZoomableHymnSheet(image: image)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(pageIndex)
+                }
             }
-            
-            // 🌟 圓點頁碼指示：完美套用 CustomPagingSlider 移植過來的點點
+
             if imageNames.count > 1 {
-                PagingControl(numberOfPages: imageNames.count, activePage: currentPage ?? 0) { value in
-                    // 點擊圓點時，觸發 iOS 18 靈敏的原生彈性切換
-                    withAnimation(.snappy(duration: 0.35, extraBounce: 0)) {
+                if isReadingZoomed {
+                    HStack {
+                        Button {
+                            currentPage = pageIndex - 1
+                        } label: {
+                            Label("上一頁", systemImage: "chevron.left")
+                                .fontWeight(.semibold)
+                        }
+                        .disabled(pageIndex == 0)
+                        Spacer()
+                        Text("\(pageIndex + 1) / \(imageNames.count)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            currentPage = pageIndex + 1
+                        } label: {
+                            Label("下一頁", systemImage: "chevron.right")
+                                .fontWeight(.semibold)
+                        }
+                        .disabled(pageIndex == imageNames.count - 1)
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.horizontal)
+                    .padding(.bottom, 12)
+                } else {
+                    PagingControl(numberOfPages: imageNames.count, activePage: pageIndex) { value in
                         currentPage = value
                     }
+                    .padding(.bottom, 12)
                 }
-                .padding(.bottom, 12)
             }
         }
+        .labelStyle(.titleAndIcon)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(colorData.themeColor)
         .background(Color(.secondarySystemBackground))
+        .onChange(of: isReadingZoomed) {
+            currentPage = pageIndex
+        }
+    }
+
+    private func sheetImage(named imageName: String) -> UIImage? {
+        guard let url = HymnImageProvider.url(for: imageName) else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+}
+
+private struct ZoomableHymnSheet: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> SheetScrollView {
+        SheetScrollView(image: image)
+    }
+
+    func updateUIView(_ scrollView: SheetScrollView, context: Context) {}
+
+    final class SheetScrollView: UIScrollView, UIScrollViewDelegate {
+        private let sheetView: UIImageView
+        private let aspectRatio: CGFloat
+        private var fittedWidth: CGFloat = 0
+
+        init(image: UIImage) {
+            sheetView = UIImageView(image: image)
+            aspectRatio = image.size.height / image.size.width
+            super.init(frame: .zero)
+            backgroundColor = .white
+            contentInsetAdjustmentBehavior = .never
+            minimumZoomScale = 1
+            maximumZoomScale = 4
+            delegate = self
+            addSubview(sheetView)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let width = bounds.width
+            guard width > 0, width != fittedWidth else { return }
+            fittedWidth = width
+            setZoomScale(minimumZoomScale, animated: false)
+            sheetView.frame = CGRect(x: 0, y: 0, width: width, height: width * aspectRatio)
+            contentSize = sheetView.frame.size
+            setContentOffset(.zero, animated: false)
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            sheetView
+        }
     }
 }
 
@@ -663,7 +782,7 @@ private struct LyricsScrollView: View {
     }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             if !header.isEmpty {
                 Text(header)
                     .font(.system(size: fontSize, weight: .semibold))
@@ -678,8 +797,9 @@ private struct LyricsScrollView: View {
                 let articleRows = section.1
                 let verseRows = articleRows.filter { $0.serial > 0 }
 
-                if !verseRows.isEmpty {
-                    ForEach(verseRows, id: \.serial) { row in
+                ForEach(verseRows.indices, id: \.self) { index in
+                    let row = verseRows[index]
+                    VStack(alignment: .leading, spacing: 16) {
                         VerseView(
                             number: row.serial,
                             text: formatLyric(row.lyric),
@@ -701,6 +821,8 @@ private struct LyricsScrollView: View {
             }
         }
         .padding(.bottom, 32)
+        .frame(maxWidth: 600, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .foregroundStyle(.primary)
     }
 }

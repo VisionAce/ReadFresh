@@ -8,13 +8,9 @@
 import SwiftUI
 
 struct SettingView: View {
-    @Environment(\.modelContext) var modelContext
+    @Environment(ReadingCloudSync.self) private var readingCloudSync
     @AppStorage(UserDefaultsDataKeys.fontSize) private var fontSize: Double = 18.0
     @AppStorage(UserDefaultsDataKeys.lineSpacingSize) private var lineSpacingSize: Double = 8.0
-    
-    @GestureState private var longPressTap = false
-    @State private var isPressed = false
-    @State private var showdata = false
     
     @State private var color: Color = Color.brown
     @State private var colorData = ColorData()
@@ -24,6 +20,16 @@ struct SettingView: View {
         NavigationStack {
             
             Form {
+                #if DEBUG
+                Section {
+                    NavigationLink {
+                        DeveloperView(reads: reads)
+                    } label: {
+                        Label("開發工具", systemImage: "wrench.and.screwdriver")
+                    }
+                }
+                #endif
+
                 Section("顏色") {
                     ColorPicker("選擇您要的主題顏色", selection: $color)
                         .padding(.horizontal)
@@ -36,6 +42,26 @@ struct SettingView: View {
                 Section("關於") {
                     NavigationLink("關於＆聯絡方式", destination: AboutView())
                         .padding(.horizontal)
+                }
+
+                Section {
+                    Toggle("使用 iCloud 自動備份與同步", isOn: Binding(
+                        get: { readingCloudSync.isEnabled },
+                        set: { readingCloudSync.setEnabled($0) }
+                    ))
+                    if readingCloudSync.isEnabled {
+                        LabeledContent("同步狀態", value: readingCloudSync.status)
+                        if let lastSync = readingCloudSync.lastSync {
+                            LabeledContent("上次同步", value: lastSync.formatted(date: .abbreviated, time: .shortened))
+                        }
+                    }
+                    NavigationLink("備份與還原") {
+                        ReadingBackupView(reads: reads)
+                    }
+                } header: {
+                    Text("筆記資料")
+                } footer: {
+                    Text("開啟後，筆記、摘錄與畫重點會同步到您的 iCloud。換機或重裝後，使用同一 Apple 帳號並開啟同步，即可自動取回。")
                 }
                 
                 Section("文本設定") {
@@ -70,25 +96,14 @@ struct SettingView: View {
                         「凡事都可行」，但不都有益處。「凡事都可行」，但不都造就人。 無論甚麼人，不要求自己的益處，而要求別人的益處。
                         """,
                         fontSize: fontSize,
-                        lineSpacing: lineSpacingSize
+                        lineSpacing: lineSpacingSize,
+                        isSelectable: false
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal)
                     .containerShape(Rectangle())
-                    .gesture(
-                        LongPressGesture(minimumDuration: 5.0)
-                            .updating($longPressTap, body: {(currentState, state, transaction) in
-                                state = currentState
-                            })
-                            .onEnded({ _ in
-                                isPressed.toggle()
-                            })
-                    )
-                    .sheet(isPresented: $isPressed) {
-                        DeveloperView(modelContext: _modelContext, showdata: $showdata, reads: reads)
-                    }
                 }
-                
+
             }
             .navigationTitle("設定")
             .onAppear {

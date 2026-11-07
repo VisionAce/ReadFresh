@@ -2,6 +2,7 @@
 """Firestore access for ReadFresh; credentials must not be committed to Git."""
 import json
 import os
+from datetime import datetime
 
 import firebase_admin
 from firebase_admin import credentials, firestore
@@ -46,7 +47,21 @@ class FirebaseManager:
 
     def add_section(self, collection, document, data):
         # Refuse accidental overwrite of existing weeks.
+        if collection == 'stg-data':
+            data = {**data, 'message_id': data.get('message_id') or self._message_id(data, document)}
         self.db.collection(collection).document(str(document)).create(data)
+
+    @staticmethod
+    def _message_id(data, document):
+        fields = [data.get(key) for key in ('training_year', 'training_name', 'section_number')]
+        start = data.get('started_day')
+        if not all(isinstance(value, str) and value.strip() for value in fields):
+            return str(document)
+        if not isinstance(start, datetime) or start.utcoffset() is None:
+            return str(document)
+        # Match ReadData_v2.legacyNoteMessageID for old documents.
+        parts = ''.join(f'{len(value.encode("utf-8"))}:{value}' for value in fields)
+        return f'message-v1:{int(start.timestamp())}:{parts}'
 
     def get_all_documents(self, collection):
         return {doc.id: doc.to_dict() or {} for doc in self.db.collection(collection).stream()}
@@ -89,7 +104,8 @@ class FirebaseManager:
             if not current_snap.exists:
                 raise ValueError(f'Missing stg-data/{current_version}')
 
-            if comparable(current_snap.to_dict() or {}) == comparable(incoming):
+            current_data = current_snap.to_dict() or {}
+            if comparable(current_data) == comparable(incoming):
                 return 'skipped', str(current_version)
 
             next_version = current_version + 1
@@ -98,7 +114,10 @@ class FirebaseManager:
             if next_ref.get(transaction=tx).exists:
                 raise ValueError(f'stg-data/{next_version} already exists; refusing overwrite')
 
-            tx.create(next_ref, incoming)
+            message_id = self._message_id(incoming, next_version)
+            if message_id == self._message_id(current_data, current_version):
+                message_id = current_data.get('message_id') or message_id
+            tx.create(next_ref, {**incoming, 'message_id': incoming.get('message_id') or message_id})
             # Keep the existing version field's type (string or integer).
             new_value = str(next_version) if isinstance(raw_version, str) else next_version
             tx.update(meta_ref, {'version': new_value})

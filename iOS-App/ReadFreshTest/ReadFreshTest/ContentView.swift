@@ -8,7 +8,7 @@
 import SwiftUI
 import SwiftData
 import FirebaseFirestore
-import FirebaseFirestoreSwift
+
 
 struct ContentView: View {
     @Environment(\.modelContext) var modelContext
@@ -47,141 +47,135 @@ struct ContentView: View {
     }
 
     var body: some View {
-    
-            Group {
-                if showingloadingView {
-                    
-                    Group {
-                        Text("Loading . . .")
-                        ProgressView()
+        VStack(spacing: 0) {
+            TabView(selection: $activeTab) {
+                PastMessage()
+                    .tag(Tab.pastWeek)
+
+                HymnView(isActive: activeTab == .hymn)
+                    .tag(Tab.hymn)
+
+                Group {
+                    if showingloadingView && reads.isEmpty {
+                        ProgressView("載入中…")
+                    } else {
+                        MessageView()
                     }
-                    .padding()
-                    .font(.largeTitle)
-                    
-                    
-                } else {
-                    VStack(spacing: 0) {
-                        TabView(selection: $activeTab) {
-                            MessageView()
-                                .tag(Tab.thisWeek)
+                }
+                .tag(Tab.thisWeek)
 
-                            PastMessage()
-                                .tag(Tab.pastWeek)
+                ReadingNotesLibrary(reads: reads)
+                    .tag(Tab.notes)
 
-                            HymnView(isActive: activeTab == .hymn)
-                                .tag(Tab.hymn)
+                SettingView(reads: reads)
+                    .tag(Tab.setting)
 
-                            SettingView(reads: reads)
-                                .tag(Tab.setting)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                customTabBar()
+            }
+        }
 
-                        }
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            customTabBar()
-                        }
-                    }
-                    
-                    .createImages(toggleDarkMode: toggleDarkMode,
-                                  currentImage: $currengeImage,
-                                  previousImage: $preiousImage,
-                                  activateDarkMode: $activateDarkMode)
-                    .overlay(content: {
-                        GeometryReader(content: { geometry in
-                            let size = geometry.size
-                            
-                            if let preiousImage, let currengeImage {
-                                ZStack {
-                                    Image(uiImage: preiousImage)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: size.width, height: size.height)
-                                    
-                                    Image(uiImage: currengeImage)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: size.width, height: size.height)
-                                        .mask(alignment: .topLeading) {
-                                            Circle()
-                                                .frame(width: buttonRect.width * (maskAnimation ? 80 : 1), height: buttonRect.height * (maskAnimation ? 80 : 1), alignment: .bottomLeading)
-                                                .frame(width: buttonRect.width, height: buttonRect.height)
-                                                .offset(x: buttonRect.minX, y: buttonRect.minY)
-                                                .ignoresSafeArea()
-                                            
-                                        }
-                                }
-                                .task {
-                                    guard !maskAnimation else { return }
-                                    withAnimation(.easeInOut(duration: 0.9), completionCriteria: .logicallyComplete) {
-                                        maskAnimation = true
-                                    } completion: {
-                                        /// Removing all snapshots
-                                        self.currengeImage = nil
-                                        self.preiousImage = nil
-                                        maskAnimation = false
-                                    }
-                                }
+        .createImages(toggleDarkMode: toggleDarkMode,
+                      currentImage: $currengeImage,
+                      previousImage: $preiousImage,
+                      activateDarkMode: $activateDarkMode)
+        .overlay(content: {
+            GeometryReader(content: { geometry in
+                let size = geometry.size
+
+                if let preiousImage, let currengeImage {
+                    ZStack {
+                        Image(uiImage: preiousImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: size.width, height: size.height)
+
+                        Image(uiImage: currengeImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: size.width, height: size.height)
+                            .mask(alignment: .topLeading) {
+                                Circle()
+                                    .frame(width: buttonRect.width * (maskAnimation ? 80 : 1), height: buttonRect.height * (maskAnimation ? 80 : 1), alignment: .bottomLeading)
+                                    .frame(width: buttonRect.width, height: buttonRect.height)
+                                    .offset(x: buttonRect.minX, y: buttonRect.minY)
+                                    .ignoresSafeArea()
+
                             }
-                        })
-                        /// Reverse Masking
-                        .mask({
-                            Rectangle()
-                                .overlay(alignment: .topLeading) {
-                                    Circle()
-                                        .frame(width: buttonRect.width, height: buttonRect.height)
-                                        .offset(x: buttonRect.minX, y: buttonRect.minY)
-                                        .blendMode(.destinationOut)
-                                }
-                        })
-                        .ignoresSafeArea()
-                    })
-                    .overlay(alignment: .topTrailing) {
-                        
-                        Button(action: {
-                            toggleDarkMode.toggle()
-                        }, label: {
-                            Image(systemName: toggleDarkMode ? "sun.max.fill" : "moon.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color.primary)
-                                .symbolEffect(.bounce, value: toggleDarkMode)
-                                .frame(width: 40, height: 40)
-                                .opacity(activeTab == .setting ? 1 : 0)
-                        })
-                        .rect { rect in
-                            buttonRect = rect
-                        }
-                        .padding(10)
-                        .disabled(currengeImage != nil || preiousImage != nil || maskAnimation || activeTab != .setting)
                     }
-                    .preferredColorScheme(activateDarkMode ? .dark : .light)
-                    
+                    .task {
+                        guard !maskAnimation else { return }
+                        withAnimation(.easeInOut(duration: 0.9), completionCriteria: .logicallyComplete) {
+                            maskAnimation = true
+                        } completion: {
+                            /// Removing all snapshots
+                            self.currengeImage = nil
+                            self.preiousImage = nil
+                            maskAnimation = false
+                        }
+                    }
                 }
-            }
-            .onAppear {
-                checkRemoteVersionTask { }
-            }
-            .onChange(of: remoteVersion) {
-                updateVersion(version: remoteVersion)
-                print("~~~~~~~~~!!!!~~~~~~~~~~~~\n\(remoteVersion)")
-            }
-            .onChange(of: checkRemoteVersionTaskCompleted) {
-                if checkRemoteVersionTaskCompleted {
-                    loadDataTask()
+            })
+            /// Reverse Masking
+            .mask({
+                Rectangle()
+                    .overlay(alignment: .topLeading) {
+                        Circle()
+                            .frame(width: buttonRect.width, height: buttonRect.height)
+                            .offset(x: buttonRect.minX, y: buttonRect.minY)
+                            .blendMode(.destinationOut)
+                    }
+            })
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        })
+        .overlay(alignment: .topTrailing) {
+            if activeTab == .setting {
+                Button {
+                    toggleDarkMode.toggle()
+                } label: {
+                    Image(systemName: toggleDarkMode ? "sun.max.fill" : "moon.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color.primary)
+                        .symbolEffect(.bounce, value: toggleDarkMode)
+                        .frame(width: 40, height: 40)
                 }
+                .rect { rect in
+                    buttonRect = rect
+                }
+                .padding(10)
+                .disabled(currengeImage != nil || preiousImage != nil || maskAnimation)
             }
-            .onChange(of: showingloadingView) {
-                print("showingloadingView: \(showingloadingView)")
+        }
+        .preferredColorScheme(activateDarkMode ? .dark : .light)
+        .onAppear {
+            checkRemoteVersionTask { }
+        }
+        .onChange(of: remoteVersion) {
+            updateVersion(version: remoteVersion)
+            print("~~~~~~~~~!!!!~~~~~~~~~~~~\n\(remoteVersion)")
+        }
+        .onChange(of: checkRemoteVersionTaskCompleted) {
+            if checkRemoteVersionTaskCompleted {
+                loadDataTask()
             }
-            .refreshable {
-                
-                //            let currentTime = Date()
-                //            guard let lastTime = lastRefreshTime, currentTime.timeIntervalSince(lastTime) > 1.0 else {
-                //                return  // 短时间内不执行刷新
-                //            }
-                //            lastRefreshTime = currentTime
-                onRefresh()
-            }
-    
+        }
+        .onChange(of: showingloadingView) {
+            print("showingloadingView: \(showingloadingView)")
+        }
+        .refreshable {
+
+            //            let currentTime = Date()
+            //            guard let lastTime = lastRefreshTime, currentTime.timeIntervalSince(lastTime) > 1.0 else {
+            //                return  // 短时间内不执行刷新
+            //            }
+            //            lastRefreshTime = currentTime
+            onRefresh()
+        }
+
     }
-    
+
     func saveDataSwiftWithVersion(DBcollection: String, DBdocument: String) {
         let dataManager = DataManager()
         
@@ -207,6 +201,9 @@ struct ContentView: View {
             )
             stgdata.outline = words.outline
             stgdata.day_messages = words.day_messages
+            if let messageID = words.message_id, !messageID.isEmpty {
+                stgdata.noteMessageID = messageID
+            }
             
             modelContext.insert(stgdata)
         }
@@ -291,7 +288,7 @@ struct ContentView: View {
         .background(content: {
             TabShape(midpoint: tabShapePosition.x)
                 .fill(.windowBackground)
-                .ignoresSafeArea()
+                .ignoresSafeArea(edges: .bottom)
             /// Adding Blur + Shadow
             /// For shape Smoothening
                 .shadow(color: colorData.themeColor.opacity(0.2), radius: 5, x: 0, y: -5)

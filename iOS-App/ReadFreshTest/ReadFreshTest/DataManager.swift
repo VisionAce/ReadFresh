@@ -7,7 +7,7 @@
 
 import Foundation
 import FirebaseFirestore
-import FirebaseFirestoreSwift
+
 
 
 struct StgMetadata: Codable, Identifiable {
@@ -28,6 +28,7 @@ struct User: Codable, Identifiable {
 
 struct Stgdata_v1: Codable, Identifiable {
     @DocumentID var id: String?
+    var message_id: String?
     let created_day: Date
     let day_messages: [DayMessage]
     let db_version: String

@@ -5,12 +5,15 @@
 //  Created by 褚宣德 on 2024/1/4.
 //
 
+#if DEBUG
 import SwiftUI
+import SwiftData
 
 struct DeveloperView: View {
     @Environment(\.modelContext) var modelContext
     @AppStorage(UserDefaultsDataKeys.localVersion) private var localVersion = 0
-    @Binding var showdata: Bool
+    @State private var showdata = false
+    @State private var isResetConfirmationPresented = false
     let reads: [ReadData_v2]
     
     var body: some View {
@@ -21,15 +24,8 @@ struct DeveloperView: View {
             }
             
             Section {
-                Button("刪除模型與重置版本") {
-                    do {
-                        try modelContext.delete(model: ReadData_v2.self)
-                        
-                    } catch {
-                        print("Failed to delete Read data.")
-                    }
-                    
-                    localVersion = 0
+                Button("刪除模型與重置版本", role: .destructive) {
+                    isResetConfirmationPresented = true
                 }
                 
                 Button("Read") {
@@ -50,5 +46,22 @@ struct DeveloperView: View {
                 }
             }
         }
+        .navigationTitle("開發工具")
+        .confirmationDialog(
+            "要清除本機閱讀資料並重置版本嗎？",
+            isPresented: $isResetConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("清除並重置", role: .destructive) {
+                do {
+                    try modelContext.delete(model: ReadData_v2.self)
+                    localVersion = 0
+                } catch {
+                    print("Failed to delete Read data: \(error)")
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
     }
 }
+#endif

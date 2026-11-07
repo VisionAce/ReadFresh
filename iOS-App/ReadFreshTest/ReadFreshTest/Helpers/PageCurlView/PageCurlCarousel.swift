@@ -29,6 +29,7 @@ struct PageCurlCarousel<Content: View>: View {
     var config: PageCurlCarouselConfig
     @Binding var scrollProgress: CGFloat
     @Binding var currentPage: Int?
+    var tracksSwipePage = true
     @ViewBuilder var content: (CGSize) -> Content
     
     var body: some View {
@@ -78,7 +79,7 @@ struct PageCurlCarousel<Content: View>: View {
                 } action: { oldValue, newValue in
                     scrollProgress = newValue
                     let calculatedPage = Int(round(newValue))
-                    if currentPage != calculatedPage {
+                    if tracksSwipePage && currentPage != calculatedPage {
                         currentPage = calculatedPage
                     }
                 }
@@ -88,9 +89,15 @@ struct PageCurlCarousel<Content: View>: View {
                     let currentCalculatedPage = Int(round(scrollProgress))
                     // 只有當使用者點擊圓點（即滑動進度與點擊目標不符）時，才主動調用動畫滾動
                     if newValue != currentCalculatedPage {
-                        withAnimation(.snappy(duration: 0.35, extraBounce: 0)) {
+                        withAnimation(tracksSwipePage ? .snappy(duration: 0.35, extraBounce: 0) : nil) {
                             scrollProxy.scrollTo(newValue, anchor: .center)
                         }
+                    }
+                }
+                .onChange(of: tracksSwipePage) { _, isTracking in
+                    // The viewport may have resized while the zoomed sheet was visible.
+                    if isTracking, let currentPage {
+                        scrollProxy.scrollTo(currentPage, anchor: .center)
                     }
                 }
             }

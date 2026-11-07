@@ -6,16 +6,20 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct DayMessageView: View {
     let read: ReadData_v2
     let dayPicker: String
+    let onAddNote: (String) -> Void
+    @Environment(\.modelContext) private var modelContext
+    @State private var readingIdentity: ReadingMessageIdentity?
     @AppStorage(UserDefaultsDataKeys.fontSize) private var fontSize: Double = 18.0
     @AppStorage(UserDefaultsDataKeys.lineSpacingSize) private var lineSpacingSize: Double = 8.0
     
     @GestureState private var magnifyBy = 1.0
     @State private var lastGestureState = 0.0
-    @State private var colorData = ColorData()
+    private let colorData = ColorData()
 
     var magnification: some Gesture {
         MagnifyGesture()
@@ -34,9 +38,10 @@ struct DayMessageView: View {
             }
     }
     
-    init(read: ReadData_v2, dayPicker: String) {
+    init(read: ReadData_v2, dayPicker: String, onAddNote: @escaping (String) -> Void) {
         self.read = read
         self.dayPicker = dayPicker
+        self.onAddNote = onAddNote
         //This changes the "thumb" that selects between items
         UISegmentedControl.appearance().selectedSegmentTintColor = colorData.uiColor
         
@@ -53,48 +58,33 @@ struct DayMessageView: View {
         UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor : UIColor.white], for: .selected)
     }
     
-    var body: some View {
-        VStack(alignment: .leading) {
-            if dayPicker == "綱要" {
-                ForEach(read.outline, id: \.self) { data in
-                    if let firstIndex = data.context.firstIndex(where: { $0.contains("詩歌：") }) {
-                        ForEach(firstIndex..<data.context.count, id: \.self) { index in
-                            SelectableText(
-                                text: "\(data.context[index])\n",
-                                fontSize: fontSize,
-                                lineSpacing: lineSpacingSize
-                            )
-                        }
-                    } else {
-                        ForEach(0..<data.context.count, id: \.self) { index in
-                            SelectableText(
-                                text: "\(data.context[index])\n",
-                                fontSize: fontSize,
-                                lineSpacing: lineSpacingSize
-                            )
-                        }
-                    }
-                    
-                }
-            } else {
-                ForEach(read.day_messages, id: \.self) { day_message in
-                    if dayPicker == day_message.day  {
-                        ForEach(day_message.data, id: \.self) { page in
-                            if let firstIndex = page.context.firstIndex(where: { $0.contains("晨興餧養") }) {
-                                ForEach(firstIndex..<page.context.count, id: \.self) { index in
-                                    SelectableText(
-                                        text: "\(page.context[index])\n",
-                                        fontSize: fontSize,
-                                        lineSpacing: lineSpacingSize
-                                    )
-                                    .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                    
-                }
+    private var paragraphs: [ReadingParagraph] {
+        let isOutline = dayPicker == "綱要"
+        let pages = isOutline ? read.outline : read.day_messages.filter { $0.day == dayPicker }.flatMap(\.data)
+        return pages.enumerated().flatMap { pageIndex, page -> [ReadingParagraph] in
+            let firstIndex = page.context.firstIndex { $0.contains(isOutline ? "詩歌：" : "晨興餧養") }
+            guard let start = firstIndex ?? (isOutline ? 0 : nil) else { return [] }
+            return (start..<page.context.count).map { index in
+                ReadingParagraph(id: .init(page: page.page, pageIndex: pageIndex, paragraphIndex: index),
+                                 text: "\(page.context[index])\n")
             }
+        }
+    }
+
+    var body: some View {
+        let content = ReadingParagraphs(paragraphs: paragraphs, documentID: read.id, fontSize: fontSize, lineSpacing: lineSpacingSize,
+                                        fixesVerticalSize: dayPicker != "綱要", onAddNote: onAddNote)
+        Group {
+            if let readingIdentity, readingIdentity.documentID == read.id,
+               case .success(let container) = ReadingAnnotationStore.container {
+                HighlightedReadingParagraphs(identity: readingIdentity, section: dayPicker, content: content)
+                    .modelContainer(container)
+            } else {
+                content
+            }
+        }
+        .task(id: read.id) {
+            readingIdentity = read.readingIdentity(in: modelContext)
         }
         .lineSpacing(lineSpacingSize)
         .font(.system(size: fontSize))
