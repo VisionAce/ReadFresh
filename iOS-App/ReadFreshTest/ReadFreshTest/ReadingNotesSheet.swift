@@ -185,6 +185,12 @@ struct ReadingNoteSource: Identifiable {
     }
 }
 
+private enum ReadingNoteRoute: Hashable {
+    case week(String)
+    case detail(PersistentIdentifier)
+    case edit(PersistentIdentifier)
+}
+
 private struct ReadingNotesLibraryList: View {
     let reads: [ReadData_v2]
     @Query(sort: \ReadingNote.modifiedAt, order: .reverse) private var notes: [ReadingNote]
@@ -197,7 +203,7 @@ private struct ReadingNotesLibraryList: View {
     private struct WeekGroup: Identifiable {
         let id: String
         let origin: ReadingNoteOrigin
-        let count: Int
+        let notes: [ReadingNote]
         let latestEdit: Date
     }
 
@@ -207,7 +213,7 @@ private struct ReadingNotesLibraryList: View {
             .compactMap { messageID, notes in
                 guard let latest = notes.first else { return nil }
                 return WeekGroup(id: messageID, origin: sources[messageID]?.origin ?? latest.origin,
-                                 count: notes.count, latestEdit: latest.modifiedAt)
+                                 notes: notes, latestEdit: latest.modifiedAt)
             }
             .sorted {
                 let lhs = $0.origin.date ?? .distantPast
@@ -229,10 +235,7 @@ private struct ReadingNotesLibraryList: View {
             } else {
                 List {
                     ForEach(groups) { group in
-                        NavigationLink {
-                            ReadingNoteWeekDetail(messageID: group.id, source: catalog.byID[group.id],
-                                                  origin: group.origin, filter: filter)
-                        } label: {
+                        NavigationLink(value: ReadingNoteRoute.week(group.id)) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(group.origin.heading)
@@ -244,7 +247,7 @@ private struct ReadingNotesLibraryList: View {
                                     }
                                 }
                                 Spacer()
-                                Text("\(group.count) 則")
+                                Text("\(group.notes.count) 則")
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .fixedSize()
@@ -303,6 +306,20 @@ private struct ReadingNotesLibraryList: View {
         .task(id: reads.map(\.id)) {
             catalog = ReadingNoteSource.catalog(for: reads)
         }
+        .navigationDestination(for: ReadingNoteRoute.self) { route in
+            switch route {
+            case .week(let messageID):
+                if let group = groups.first(where: { $0.id == messageID }) {
+                    ReadingNoteWeekDetail(origin: group.origin, notes: group.notes)
+                } else {
+                    ContentUnavailableView("沒有符合的筆記", systemImage: "note.text")
+                }
+            case .detail(let noteID):
+                noteDestination(noteID, editing: false)
+            case .edit(let noteID):
+                noteDestination(noteID, editing: true)
+            }
+        }
         .navigationDestination(isPresented: $showsSourcePicker) {
             ReadingNoteSourcePicker(sources: catalog.sources) {
                 showsSourcePicker = false
@@ -310,6 +327,22 @@ private struct ReadingNotesLibraryList: View {
         }
         .sheet(isPresented: $showsDatePicker) {
             ReadingNoteDatePicker(current: dateFilter) { dateFilter = $0 }
+        }
+    }
+
+    @ViewBuilder
+    private func noteDestination(_ id: PersistentIdentifier, editing: Bool) -> some View {
+        if let note = notes.first(where: { $0.persistentModelID == id }) {
+            let scope = catalog.byID[note.messageID]?.scope(for: note.section)
+                ?? ReadingNoteScope(messageID: note.messageID, origin: note.origin, section: note.section,
+                                    legacyMessageIDs: [], excerpt: nil)
+            if editing {
+                ReadingNoteEditor(scope: scope, note: note)
+            } else {
+                ReadingNoteDetail(scope: scope, note: note)
+            }
+        } else {
+            ContentUnavailableView("找不到這則筆記", systemImage: "note.text")
         }
     }
 }
@@ -331,28 +364,13 @@ private struct ReadingNotesFilter {
 }
 
 private struct ReadingNoteWeekDetail: View {
-    let messageID: String
-    let source: ReadingNoteSource?
     let origin: ReadingNoteOrigin
-    let filter: ReadingNotesFilter
+    let notes: [ReadingNote]
     @Environment(\.modelContext) private var context
-    @Query private var notes: [ReadingNote]
     @State private var showsDeleteError = false
 
-    init(messageID: String, source: ReadingNoteSource?, origin: ReadingNoteOrigin, filter: ReadingNotesFilter) {
-        self.messageID = messageID
-        self.source = source
-        self.origin = origin
-        self.filter = filter
-        let messageIDs = source?.identity.messageIDs ?? [messageID]
-        _notes = Query(filter: #Predicate<ReadingNote> {
-            messageIDs.contains($0.messageID)
-        }, sort: \ReadingNote.modifiedAt, order: .reverse)
-    }
-
     var body: some View {
-        let matches = notes.filter { filter.matches($0, origin: source?.origin ?? $0.origin) }
-        let byDay = Dictionary(grouping: matches, by: \.section)
+        let byDay = Dictionary(grouping: notes, by: \.section)
         let days = ["綱要", "週一", "週二", "週三", "週四", "週五", "週六", "週日"]
         let sections = byDay.keys.sorted {
             (days.firstIndex(of: $0) ?? days.count, $0) < (days.firstIndex(of: $1) ?? days.count, $1)
@@ -394,12 +412,7 @@ private struct ReadingNoteWeekDetail: View {
     }
 
     private func noteRow(_ note: ReadingNote) -> some View {
-        let scope = source?.scope(for: note.section)
-            ?? ReadingNoteScope(messageID: messageID, origin: note.origin, section: note.section,
-                                legacyMessageIDs: [], excerpt: nil)
-        return NavigationLink {
-            ReadingNoteDetail(scope: scope, note: note)
-        } label: {
+        NavigationLink(value: ReadingNoteRoute.detail(note.persistentModelID)) {
             VStack(alignment: .leading, spacing: 8) {
                 if !note.text.isEmpty {
                     preview("心得", icon: "pencil.line", text: note.text)
@@ -475,9 +488,7 @@ private struct ReadingNoteDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                NavigationLink("編輯") {
-                    ReadingNoteEditor(scope: scope, note: note)
-                }
+                NavigationLink("編輯", value: ReadingNoteRoute.edit(note.persistentModelID))
             }
         }
     }

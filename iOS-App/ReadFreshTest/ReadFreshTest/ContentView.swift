@@ -59,7 +59,7 @@ struct ContentView: View {
                     if showingloadingView && reads.isEmpty {
                         ProgressView("載入中…")
                     } else {
-                        MessageView()
+                        MessageView(reads: reads)
                     }
                 }
                 .tag(Tab.thisWeek)
@@ -201,6 +201,7 @@ struct ContentView: View {
             )
             stgdata.outline = words.outline
             stgdata.day_messages = words.day_messages
+            stgdata.readingWeek = document.get("readingWeek") as? String
             if let messageID = words.message_id, !messageID.isEmpty {
                 stgdata.noteMessageID = messageID
             }

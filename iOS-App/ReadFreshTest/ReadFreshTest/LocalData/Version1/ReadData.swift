@@ -12,6 +12,7 @@ import SwiftData
 class ReadData_v2: Identifiable {
     @Attribute(.unique)var id: String
     var noteMessageID: String?
+    var readingWeek: String?
     var created_day: Date
 
     var day_messages = [DayMessage]()

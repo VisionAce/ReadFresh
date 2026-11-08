@@ -158,6 +158,7 @@ final class ReadingCloudSync {
     private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
     private(set) var status = "等待同步"
     private(set) var lastSync = UserDefaults.standard.object(forKey: lastSyncKey) as? Date
+    private(set) var failureDetails: String?
 
     @ObservationIgnored private var isForeground = false
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
@@ -167,6 +168,7 @@ final class ReadingCloudSync {
     @ObservationIgnored private var retryNotBefore: Date?
     @ObservationIgnored private var changeToken: CKServerChangeToken?
     @ObservationIgnored private var serverRecords: [ReadingAnnotationKey: ServerRecord] = [:]
+    @ObservationIgnored private var syncStep: SyncStep = .account
 
     private let zone = CKRecordZone(zoneName: "ReadFreshReadingAnnotations")
 
@@ -179,6 +181,14 @@ final class ReadingCloudSync {
         case accountUnavailable
         case differentAccount
         case invalidRecord
+    }
+
+    private enum SyncStep: String {
+        case account = "檢查 iCloud 帳號"
+        case fetch = "讀取雲端資料"
+        case createZone = "建立雲端儲存區"
+        case merge = "合併本機資料"
+        case upload = "上傳筆記與畫重點"
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -230,6 +240,7 @@ final class ReadingCloudSync {
         worker?.cancel()
         hasPendingChange = false
         retryNotBefore = nil
+        failureDetails = nil
         clearServerCache()
         finishBackgroundTask()
     }
@@ -278,10 +289,12 @@ final class ReadingCloudSync {
 
     private func run() async -> TimeInterval {
         status = "正在同步…"
+        syncStep = .account
         do {
             try await synchronize()
             try Task.checkCancellation()
             retryNotBefore = nil
+            failureDetails = nil
             if serverRecords.values.contains(where: { !$0.value.isDeleted }) {
                 let now = Date.now
                 lastSync = now
@@ -290,7 +303,7 @@ final class ReadingCloudSync {
             } else {
                 lastSync = nil
                 UserDefaults.standard.removeObject(forKey: Self.lastSyncKey)
-                status = "iCloud 目前沒有筆記或畫重點"
+                status = "此 iCloud 帳號尚無 ReadFresh 自動同步資料"
             }
             return 90
         } catch is CancellationError {
@@ -298,7 +311,9 @@ final class ReadingCloudSync {
         } catch {
             guard !Task.isCancelled else { return 30 }
             let failure = error as NSError
-            Self.logger.error("Sync failed (\(failure.domain, privacy: .public): \(failure.code, privacy: .public))")
+            let details = "\(syncStep.rawValue) · \(failure.domain) \(failure.code)"
+            failureDetails = details
+            Self.logger.error("Sync failed (\(details, privacy: .public)): \(failure.localizedDescription, privacy: .private)")
             switch error {
             case SyncError.accountUnavailable:
                 status = "等待可用的 iCloud 帳號"
@@ -312,6 +327,8 @@ final class ReadingCloudSync {
                 status = "無法存取 iCloud，請檢查系統設定"
             case let cloudError as CKError where cloudError.code == .quotaExceeded:
                 status = "iCloud 空間不足，已保留本機資料"
+            case let cloudError as CKError where cloudError.code == .invalidArguments || cloudError.code == .serverRejectedRequest:
+                status = syncStep == .upload ? "iCloud 拒絕上傳，已保留本機資料" : "iCloud 拒絕同步要求"
             default:
                 status = "同步暫未完成，會自動重試"
             }
@@ -332,12 +349,34 @@ final class ReadingCloudSync {
         }
         UserDefaults.standard.set(account.recordName, forKey: Self.accountKey)
         let database = cloud.privateCloudDatabase
-        try await fetch(from: database)
+        syncStep = .fetch
+        let hasZone = try await fetch(from: database)
         guard try await cloud.userRecordID() == account else { throw SyncError.differentAccount }
         try Task.checkCancellation()
 
+        syncStep = .merge
         let context = try ReadingAnnotationStore.container.get().mainContext
+        if !hasZone {
+            // A fresh install with no local data only needs to check for a backup.
+            let hasNotes = try context.fetchCount(FetchDescriptor<ReadingNote>()) > 0
+            let hasHighlights = try context.fetchCount(FetchDescriptor<ReadingHighlight>()) > 0
+            let hasDeletions = try context.fetchCount(FetchDescriptor<ReadingAnnotationDeletion>()) > 0
+            guard hasNotes || hasHighlights || hasDeletions else { return }
+
+            syncStep = .createZone
+            let result = try await database.modifyRecordZones(saving: [zone], deleting: [])
+            guard let saved = result.saveResults[zone.zoneID] else { throw SyncError.invalidRecord }
+            _ = try saved.get()
+            try Task.checkCancellation()
+            // Another device may have created the zone since the first fetch.
+            syncStep = .fetch
+            try await readChanges(from: database)
+            guard try await cloud.userRecordID() == account else { throw SyncError.differentAccount }
+            try Task.checkCancellation()
+        }
+        syncStep = .merge
         let outgoing = Array(try ReadingCloudMerge.apply(serverRecords.mapValues(\.value), in: context))
+        syncStep = .upload
         for batchStart in stride(from: 0, to: outgoing.count, by: 25) {
             guard try await cloud.userRecordID() == account else { throw SyncError.differentAccount }
             try Task.checkCancellation()
@@ -351,19 +390,20 @@ final class ReadingCloudSync {
         }
     }
 
-    private func fetch(from database: CKDatabase) async throws {
+    private func fetch(from database: CKDatabase) async throws -> Bool {
         do {
-            try await readChanges(from: database)
-        } catch let error as CKError where error.code == .changeTokenExpired || error.code == .zoneNotFound {
+            do {
+                try await readChanges(from: database)
+            } catch let error as CKError where error.code == .changeTokenExpired {
+                try Task.checkCancellation()
+                clearServerCache()
+                try await readChanges(from: database)
+            }
+            return true
+        } catch let error as CKError where error.code == .zoneNotFound {
             try Task.checkCancellation()
             clearServerCache()
-            if error.code == .zoneNotFound {
-                let result = try await database.modifyRecordZones(saving: [zone], deleting: [])
-                guard let saved = result.saveResults[zone.zoneID] else { throw SyncError.invalidRecord }
-                _ = try saved.get()
-            }
-            try Task.checkCancellation()
-            try await readChanges(from: database)
+            return false
         }
     }
 

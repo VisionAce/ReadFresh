@@ -348,6 +348,7 @@ def run_section(htmls, fm, current_week=False):
     res = {}
     res['started_day'] = started_day.replace(minute=0, hour=0, second=0, microsecond=0)
     res['ended_day'] = ended_day.replace(minute=0, hour=0, second=0, microsecond=0)
+    res['readingWeek'] = started_day.date().isoformat()
     res['created_day'] = now
     res['day_messages'] = []
     res['db_version'] = DB_VERSION

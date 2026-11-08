@@ -286,10 +286,10 @@ struct ReadingBackupView: View {
                 Button {
                     showsImporter = true
                 } label: {
-                    Label("從備份還原", systemImage: "square.and.arrow.down")
+                    Label("從備份檔還原", systemImage: "square.and.arrow.down")
                 }
             } footer: {
-                Text("備份包含筆記、原文摘錄和畫重點。還原會合併資料，保留裝置上較新的編輯。")
+                Text("可選取儲存在 iCloud Drive 或其他位置的 ReadFresh JSON 備份。還原會合併筆記、摘錄和畫重點，保留裝置上較新的編輯。")
             }
         }
         .navigationTitle("備份與還原")

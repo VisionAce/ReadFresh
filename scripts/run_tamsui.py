@@ -318,7 +318,7 @@ def print_readable(data):
             for line in page.get('context', []):
                 print(line)
     print('\n【Firestore 欄位】')
-    for key in ('started_day', 'ended_day', 'created_day', 'db_version'):
+    for key in ('readingWeek', 'started_day', 'ended_day', 'created_day', 'db_version'):
         value = data.get(key)
         print(f'{key}: {value.isoformat() if isinstance(value, datetime.datetime) else value}')
     print('=' * 64 + '\n')
@@ -364,7 +364,11 @@ def run_section(url=SOURCE_URL, fm=None, current_week=False, write=False,
     else:
         start, end, date_source = resolve_week_dates(result, latest_data, now, current_week)
 
-    result.update({'started_day': start, 'ended_day': end,
+    start_date = start.astimezone(TAIPEI_TZ).date()
+    monday = start_date - datetime.timedelta(days=start_date.weekday())
+    reading_week = latest_data.get('readingWeek') if date_source == 'reuse-latest-week' else None
+    result.update({'readingWeek': reading_week or monday.isoformat(),
+                   'started_day': start, 'ended_day': end,
                    'created_day': now, 'db_version': DB_VERSION})
     print(f'Date rule: {date_source}; started_day={start.isoformat()}; ended_day={end.isoformat()}')
     preview_payload(result, show_readable, show_json, export_json)

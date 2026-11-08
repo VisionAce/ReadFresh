@@ -51,8 +51,17 @@ struct SettingView: View {
                     ))
                     if readingCloudSync.isEnabled {
                         LabeledContent("同步狀態", value: readingCloudSync.status)
+                        if let details = readingCloudSync.failureDetails {
+                            Text(details)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
                         if let lastSync = readingCloudSync.lastSync {
                             LabeledContent("上次同步", value: lastSync.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        Button("立即同步") {
+                            readingCloudSync.requestSync(allowBackgroundCompletion: true)
                         }
                     }
                     NavigationLink("備份與還原") {
@@ -61,7 +70,7 @@ struct SettingView: View {
                 } header: {
                     Text("筆記資料")
                 } footer: {
-                    Text("開啟後，筆記、摘錄與畫重點會同步到您的 iCloud。換機或重裝後，使用同一 Apple 帳號並開啟同步，即可自動取回。")
+                    Text("換機或重裝後，請用原本的 Apple 帳號開啟同步，以取回先前已同步的筆記、摘錄與畫重點。若備份是存在 iCloud Drive 的 JSON 檔，請到「備份與還原」選取檔案。")
                 }
                 
                 Section("文本設定") {

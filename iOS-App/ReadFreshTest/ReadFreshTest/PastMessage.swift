@@ -19,6 +19,17 @@ struct TopicRead: Hashable {
 }
 
 struct PastMessage: View {
+    @Query(sort: \ReadData_v2.created_day, order: .reverse) private var reads: [ReadData_v2]
+
+    var body: some View {
+        TimelineView(.everyMinute) { timeline in
+            PastMessageList(reads: ReadingWeek.archivedReads(from: reads, at: timeline.date))
+        }
+    }
+}
+
+private struct PastMessageList: View {
+    let reads: [ReadData_v2]
     
     @State private var trainNamePicker = "預設"
     @State private var yearPicker = "預設"
@@ -26,19 +37,6 @@ struct PastMessage: View {
     @AppStorage(UserDefaultsDataKeys.activateDarkMode) private var activateDarkMode = false
     @State private var pastMessageSorted: PastMessageSorted = .none
     @State private var colorData = ColorData()
-    
-    static let currentDate = Date()
-    static let updatedTime = Calendar.current.date(byAdding: .hour, value: 12, to: currentDate)!
-    @Query(filter: #Predicate<ReadData_v2> { read in
-        if read.ended_day < updatedTime {
-            return true
-        } else {
-            return false
-        }
-    },
-           sort: \.created_day,
-           order: .reverse
-    ) var reads: [ReadData_v2]
     
     var uniqueReads: [ReadData_v2] {
         var result = [ReadData_v2]()
