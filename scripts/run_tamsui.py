@@ -10,7 +10,19 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup, NavigableString
-from curl_cffi import requests
+
+try:
+    from curl_cffi import requests
+except ImportError as exc:
+    if sys.platform != 'darwin' or "symbol not found in flat namespace '_CFRelease'" not in str(exc):
+        raise
+
+    import ctypes
+
+    # 部分 macOS 的 curl_cffi 套件需要 CoreFoundation 的符號先載入。
+    ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation',
+                mode=ctypes.RTLD_GLOBAL)
+    from curl_cffi import requests
 
 SOURCE_URL = 'https://churchintamsui.wixsite.com/index/morning-revival'
 DB_VERSION = '1'
@@ -166,7 +178,7 @@ class TamsuiParser:
                 '找不到符合格式的訓練標題。網站可能使用新的標題格式。'
                 f' 候選標題（前 12 筆）：{sample[:12]!r}'
             )
-        # 優先選擇具有完整週一至週六資料的正文區塊。
+        # 優先選擇有週次綱目的正文區塊。
         body, year, name, topic = next(
             ((b, y, n, t) for b, y, n, t in candidates
              if any(OUTLINE_TITLE.fullmatch(line) for line in content_lines(b))),
@@ -180,8 +192,11 @@ class TamsuiParser:
         week, section_name = OUTLINE_TITLE.fullmatch(lines[outline_start]).groups()
         headings = [(i, match) for i, line in enumerate(lines)
                     if (match := DAY_TITLE.fullmatch(line))]
-        if [match.group(2) for _, match in headings] != DAYS:
-            raise ValueError('每日信息必須依序包含週一至週六，且不得重複。')
+        if not headings:
+            raise ValueError('找不到每日信息標題，無法判斷綱目結尾。')
+        present_days = [match.group(2) for _, match in headings]
+        if present_days != [day for day in DAYS if day in present_days]:
+            raise ValueError('每日信息必須依週一至週六排序，且不得重複。')
         if any(match.group(1) != week for _, match in headings):
             raise ValueError('每日信息週次與綱目不一致。')
         if headings[0][0] <= outline_start:
@@ -194,16 +209,24 @@ class TamsuiParser:
         outline = [re.sub(r'[【〖]\s*週\s*([一二三四五六])\s*[】〗]', r'週\1', line)
                    for line in outline]
         messages = []
+        for day in DAYS:
+            if day not in present_days:
+                print(f'WARNING: 略過{week}{day}，缺少每日信息標題。', file=sys.stderr)
         for day_index, (start, match) in enumerate(headings):
-            end = headings[day_index + 1][0] if day_index < 5 else len(lines)
+            day = match.group(2)
+            end = headings[day_index + 1][0] if day_index + 1 < len(headings) else len(lines)
             context = lines[start:end]
-            for marker in ('晨興餧養', '信息選讀'):
-                if context.count(marker) != 1:
-                    raise ValueError(f'{match.group(2)} 缺少或重複「{marker}」。')
+            invalid_markers = [marker for marker in ('晨興餧養', '信息選讀')
+                               if context.count(marker) != 1]
+            if invalid_markers:
+                labels = '、'.join(f'「{marker}」' for marker in invalid_markers)
+                print(f'WARNING: 略過{week}{day}，缺少或重複{labels}。', file=sys.stderr)
+                continue
             feeding, reading = context.index('晨興餧養'), context.index('信息選讀')
             if not (feeding + 1 < reading < len(context) - 1):
-                raise ValueError(f'{match.group(2)} 的晨興餧養或信息選讀內容不完整。')
-            messages.append({'week': week, 'day': match.group(2), 'type': 'DayMessage',
+                print(f'WARNING: 略過{week}{day}，晨興餧養或信息選讀內容不完整。', file=sys.stderr)
+                continue
+            messages.append({'week': week, 'day': day, 'type': 'DayMessage',
                              'data': [{'context': context, 'page': '1'}]})
         return {'training_year': year, 'training_name': name.strip(),
                 'training_topic': topic.strip(), 'type': 'Training',
