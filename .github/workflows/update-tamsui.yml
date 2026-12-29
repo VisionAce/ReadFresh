@@ -1,17 +1,6 @@
 name: Update Tamsui Morning Revival
 on:
-  schedule:
-    # UTC fallback until external dispatch is enabled. Helper waits until :15.
-    - cron: '47 7 * * 0'
-    - cron: '47 8 * * 0'
-    - cron: '47 9 * * 0'
-    - cron: '47 10 * * 0'
-    - cron: '47 11 * * 0'
-    - cron: '47 12 * * 0'
-    - cron: '47 15 * * 0'
-    - cron: '47 23 * * 0'
-    - cron: '47 3 * * 1-6'
-    - cron: '47 11 * * 1'
+  # cron-job.org (Asia/Taipei): Sun 16-21, Mon 0/8/20, Mon-Sat 12, all at :15.
   workflow_dispatch:
     inputs:
       write:
@@ -27,7 +16,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,12 +33,11 @@ jobs:
           TZ: Asia/Taipei
           PYTHONUNBUFFERED: '1'
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          SCHEDULE: ${{ github.event.schedule }}
-          WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
+          WRITE: ${{ inputs.write }}
         run: |
           args=()
           if [[ "$WRITE" == "true" ]]; then args+=(--write); fi
-          python scripts/scheduled_update.py --cron "$SCHEDULE" "${args[@]}"
+          python scripts/scheduled_update.py "${args[@]}"
   notify:
     needs: update
     if: failure()
