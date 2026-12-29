@@ -1,25 +1,17 @@
 name: Update Tamsui Morning Revival
-
 on:
   schedule:
-    # Sunday (Taiwan Time, UTC+8)
-    - cron: '15 8 * * 0'    # Sunday 16:15
-    - cron: '15 9 * * 0'    # Sunday 17:15
-    - cron: '15 10 * * 0'   # Sunday 18:15
-    - cron: '15 11 * * 0'   # Sunday 19:15
-    - cron: '15 12 * * 0'   # Sunday 20:15
-    - cron: '15 13 * * 0'   # Sunday 21:15
-
-    # Monday (Taiwan Time, UTC+8) — unchanged
-    - cron: '15 16 * * 0'   # Monday 00:15
-    - cron: '15 0 * * 1'    # Monday 08:15
-    - cron: '15 4 * * 1'    # Monday 12:15
-    - cron: '15 12 * * 1'   # Monday 20:15
-
-    # Tuesday–Saturday (Taiwan Time, UTC+8) — unchanged
-    - cron: '15 4 * * 2-6'  # Tuesday–Saturday 12:15
-
-  # Manual execution (Dry Run by default).
+    # UTC fallback until external dispatch is enabled. Helper waits until :15.
+    - cron: '47 7 * * 0'
+    - cron: '47 8 * * 0'
+    - cron: '47 9 * * 0'
+    - cron: '47 10 * * 0'
+    - cron: '47 11 * * 0'
+    - cron: '47 12 * * 0'
+    - cron: '47 15 * * 0'
+    - cron: '47 23 * * 0'
+    - cron: '47 3 * * 1-6'
+    - cron: '47 11 * * 1'
   workflow_dispatch:
     inputs:
       write:
@@ -27,135 +19,50 @@ on:
         type: boolean
         required: true
         default: false
-
 permissions:
   contents: read
-
-# Prevent overlapping executions of this workflow.
 concurrency:
   group: readfresh-tamsui-firestore
   cancel-in-progress: false
-
 jobs:
-  update-tamsui:
-    name: Check and update Firestore
+  update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    env:
-      TZ: Asia/Taipei
-      PYTHONUNBUFFERED: '1'
-
+    timeout-minutes: 45
     steps:
-      - name: Show schedule diagnostics
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE_CRON: ${{ github.event.schedule }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          echo "======================================"
-          echo "ReadFresh Schedule Diagnostics"
-          echo "======================================"
-          echo "Event: $EVENT_NAME"
-          echo "Cron: ${SCHEDULE_CRON:-N/A}"
-          echo "Run ID: $RUN_ID"
-          echo "Run Attempt: $RUN_ATTEMPT"
-          echo "UTC: $(date -u '+%Y-%m-%d %H:%M:%S')"
-          echo "Taiwan: $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M:%S %Z')"
-
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: scripts/requirements.txt
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r scripts/requirements.txt
-
-      - name: Configure Firebase credentials
+      - run: python -m pip install -r scripts/requirements.txt
+      - name: Run Tamsui updater with retries
         env:
+          TZ: Asia/Taipei
+          PYTHONUNBUFFERED: '1'
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-        shell: bash
+          SCHEDULE: ${{ github.event.schedule }}
+          WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
         run: |
-          set -euo pipefail
-
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
-          if not raw:
-              raise SystemExit(
-                  "ERROR: FIREBASE_SERVICE_ACCOUNT_JSON is missing."
-              )
-
-          data = json.loads(raw)
-
-          required = ("project_id", "client_email", "private_key")
-          missing = [key for key in required if not data.get(key)]
-          if missing:
-              raise SystemExit(
-                  "ERROR: Invalid Firebase credentials: "
-                  + ", ".join(missing)
-              )
-
-          path = Path(os.environ["RUNNER_TEMP"]) / "firebase-sa.json"
-          path.write_text(
-              json.dumps(data),
-              encoding="utf-8"
-          )
-          path.chmod(0o600)
-          with open(
-              os.environ["GITHUB_ENV"],
-              "a",
-              encoding="utf-8"
-          ) as f:
-              f.write(f"GOOGLE_APPLICATION_CREDENTIALS={path}\n")
-
-          print("Firebase credentials configured.")
-          PY
-
-      - name: Check execution mode
+          args=()
+          if [[ "$WRITE" == "true" ]]; then args+=(--write); fi
+          python scripts/scheduled_update.py --cron "$SCHEDULE" "${args[@]}"
+  notify:
+    needs: update
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Notify repository owner
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          WRITE_INPUT: ${{ inputs.write }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [[ "$EVENT_NAME" == "schedule" ]]; then
-            echo "Execution: SCHEDULED"
-            echo "Mode: WRITE"
-          elif [[ "$WRITE_INPUT" == "true" ]]; then
-            echo "Execution: MANUAL"
-            echo "Mode: WRITE"
-          else
-            echo "Execution: MANUAL"
-            echo "Mode: DRY RUN"
-          fi
-
-      - name: Run Tamsui updater
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          WRITE_INPUT: ${{ inputs.write }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ "$EVENT_NAME" == "schedule" || "$WRITE_INPUT" == "true" ]]; then
-            python scripts/run_tamsui.py --no-preview --write
-          else
-            python scripts/run_tamsui.py --no-preview
-          fi
-
-      - name: Clean up Firebase credentials
-        if: always()
-        shell: bash
-        run: |
-          rm -f "${RUNNER_TEMP}/firebase-sa.json"
+          gh issue create --repo "$REPO" --title "晨興更新失敗 #${{ github.run_number }}" --body "@$OWNER 更新未完成，請檢查[執行紀錄]($RUN_URL)及 Firestore 最新版本。"
