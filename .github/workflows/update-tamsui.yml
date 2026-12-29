@@ -2,22 +2,17 @@ name: Update Tamsui Morning Revival
 
 on:
   schedule:
-    # Sunday (Taiwan Time, UTC+8)
-    - cron: '15 8 * * 0'    # Sunday 16:15
-    - cron: '15 9 * * 0'    # Sunday 17:15
-    - cron: '15 10 * * 0'   # Sunday 18:15
-    - cron: '15 11 * * 0'   # Sunday 19:15
-    - cron: '15 12 * * 0'   # Sunday 20:15
-    - cron: '15 13 * * 0'   # Sunday 21:15
-
-    # Monday (Taiwan Time, UTC+8) — unchanged
-    - cron: '15 16 * * 0'   # Monday 00:15
-    - cron: '15 0 * * 1'    # Monday 08:15
-    - cron: '15 4 * * 1'    # Monday 12:15
-    - cron: '15 12 * * 1'   # Monday 20:15
-
-    # Tuesday–Saturday (Taiwan Time, UTC+8) — unchanged
-    - cron: '15 4 * * 2-6'  # Tuesday–Saturday 12:15
+    # UTC. Queue 28 minutes early. scheduled_update.py waits until :15 Taiwan time.
+    - cron: '47 7 * * 0'   # Sun 16:15
+    - cron: '47 8 * * 0'   # Sun 17:15
+    - cron: '47 9 * * 0'   # Sun 18:15
+    - cron: '47 10 * * 0'  # Sun 19:15
+    - cron: '47 11 * * 0'  # Sun 20:15
+    - cron: '47 12 * * 0'  # Sun 21:15
+    - cron: '47 15 * * 0'  # Mon 00:15
+    - cron: '47 23 * * 0'  # Mon 08:15
+    - cron: '47 3 * * 1-6' # Mon-Sat 12:15
+    - cron: '47 11 * * 1'  # Mon 20:15
 
   # Manual execution (Dry Run by default).
   workflow_dispatch:
@@ -40,7 +35,7 @@ jobs:
   update-tamsui:
     name: Check and update Firestore
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     env:
       TZ: Asia/Taipei
@@ -67,6 +62,9 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -77,7 +75,6 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
           python -m pip install -r scripts/requirements.txt
 
       - name: Configure Firebase credentials
@@ -123,39 +120,37 @@ jobs:
           print("Firebase credentials configured.")
           PY
 
-      - name: Check execution mode
+      - name: Run Tamsui updater with retries
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          WRITE_INPUT: ${{ inputs.write }}
+          SCHEDULE: ${{ github.event.schedule }}
+          WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
         shell: bash
         run: |
-          if [[ "$EVENT_NAME" == "schedule" ]]; then
-            echo "Execution: SCHEDULED"
-            echo "Mode: WRITE"
-          elif [[ "$WRITE_INPUT" == "true" ]]; then
-            echo "Execution: MANUAL"
-            echo "Mode: WRITE"
-          else
-            echo "Execution: MANUAL"
-            echo "Mode: DRY RUN"
-          fi
-
-      - name: Run Tamsui updater
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          WRITE_INPUT: ${{ inputs.write }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ "$EVENT_NAME" == "schedule" || "$WRITE_INPUT" == "true" ]]; then
-            python scripts/run_tamsui.py --no-preview --write
-          else
-            python scripts/run_tamsui.py --no-preview
-          fi
+          args=()
+          if [[ "$WRITE" == "true" ]]; then args+=(--write); fi
+          python scripts/scheduled_update.py --cron "$SCHEDULE" "${args[@]}"
 
       - name: Clean up Firebase credentials
         if: always()
         shell: bash
         run: |
           rm -f "${RUNNER_TEMP}/firebase-sa.json"
+
+  notify:
+    needs: update-tamsui
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Notify repository owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --repo "$REPO" \
+            --title "晨興更新工作失敗 #${{ github.run_number }}" \
+            --body "@$OWNER 晨興更新工作未成功完成，請檢查[執行紀錄]($RUN_URL)及 Firestore 最新版本。"
