@@ -19,6 +19,7 @@ struct ReadingBackup: Codable {
         let section: String
         let text: String
         let excerpt: String?
+        let colorValue: String?
         let modifiedAt: Date
         let origin: ReadingNoteOrigin?
 
@@ -27,7 +28,7 @@ struct ReadingBackup: Codable {
             if note.backupID == nil { note.backupID = id }
             let origin = origin ?? (note.readingTitle == nil ? nil : note.origin)
             return Self(id: id, messageID: note.messageID, section: note.section, text: note.text,
-                        excerpt: note.excerpt, modifiedAt: note.modifiedAt, origin: origin)
+                        excerpt: note.excerpt, colorValue: note.colorValue, modifiedAt: note.modifiedAt, origin: origin)
         }
 
         func makeModel() -> ReadingNote {
@@ -42,6 +43,7 @@ struct ReadingBackup: Codable {
             note.section = section
             note.text = text
             note.excerpt = excerpt
+            note.colorValue = colorValue
             note.modifiedAt = modifiedAt
             if let origin {
                 note.readingTitle = origin.title
@@ -63,6 +65,7 @@ struct ReadingBackup: Codable {
         let excerpt: String
         let location: Int
         let length: Int
+        let colorValue: String?
         let modifiedAt: Date
 
         static func snapshot(_ highlight: ReadingHighlight) -> Self {
@@ -71,7 +74,7 @@ struct ReadingBackup: Codable {
             return Self(id: id, messageID: highlight.messageID, documentID: highlight.documentID,
                         section: highlight.section, page: highlight.page, pageIndex: highlight.pageIndex,
                         paragraphIndex: highlight.paragraphIndex, paragraphText: highlight.paragraphText,
-                        excerpt: highlight.excerpt, location: highlight.location, length: highlight.length,
+                        excerpt: highlight.excerpt, location: highlight.location, length: highlight.length, colorValue: highlight.colorValue,
                         modifiedAt: highlight.modifiedAt ?? .distantPast)
         }
 
@@ -108,6 +111,7 @@ struct ReadingBackup: Codable {
             highlight.excerpt = excerpt
             highlight.location = location
             highlight.length = length
+            highlight.colorValue = colorValue
             highlight.modifiedAt = modifiedAt
         }
     }

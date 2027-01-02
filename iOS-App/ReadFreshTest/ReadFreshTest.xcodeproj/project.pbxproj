@@ -78,6 +78,7 @@
 		27F35F122F8A000100ABCDEF /* ReadingHighlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F35F132F8A000100ABCDEF /* ReadingHighlights.swift */; };
 		27F35F142F8A000100ABCDEF /* ReadingBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F35F152F8A000100ABCDEF /* ReadingBackupView.swift */; };
 		27F35F162F8A000100ABCDEF /* ReadingCloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F35F172F8A000100ABCDEF /* ReadingCloudSync.swift */; };
+		27F35F302F8A000100ABCDEF /* ReadingSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F35F312F8A000100ABCDEF /* ReadingSearchView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -136,6 +137,7 @@
 		27F35F132F8A000100ABCDEF /* ReadingHighlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingHighlights.swift; sourceTree = "<group>"; };
 		27F35F152F8A000100ABCDEF /* ReadingBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingBackupView.swift; sourceTree = "<group>"; };
 		27F35F172F8A000100ABCDEF /* ReadingCloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingCloudSync.swift; sourceTree = "<group>"; };
+		27F35F312F8A000100ABCDEF /* ReadingSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingSearchView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -230,6 +232,7 @@
 				274DAB5C2B4D9F180088A9A9 /* ArticleView.swift */,
 				27F35F112F8A000100ABCDEF /* ReadingNotesSheet.swift */,
 				27F35F132F8A000100ABCDEF /* ReadingHighlights.swift */,
+				27F35F312F8A000100ABCDEF /* ReadingSearchView.swift */,
 				27F35F152F8A000100ABCDEF /* ReadingBackupView.swift */,
 				27F35F172F8A000100ABCDEF /* ReadingCloudSync.swift */,
 				272A69722B3C20E8009A1090 /* TitleIView.swift */,
@@ -509,6 +512,7 @@
 				274DAB5D2B4D9F180088A9A9 /* ArticleView.swift in Sources */,
 				27F35F102F8A000100ABCDEF /* ReadingNotesSheet.swift in Sources */,
 				27F35F122F8A000100ABCDEF /* ReadingHighlights.swift in Sources */,
+				27F35F302F8A000100ABCDEF /* ReadingSearchView.swift in Sources */,
 				27F35F142F8A000100ABCDEF /* ReadingBackupView.swift in Sources */,
 				27F35F162F8A000100ABCDEF /* ReadingCloudSync.swift in Sources */,
 				27B5408D2B4E9FF900333785 /* TabShape.swift in Sources */,
@@ -671,7 +675,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.3;
+				MARKETING_VERSION = 1.9.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.CXD.ReadFreshTest;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -704,7 +708,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.3;
+				MARKETING_VERSION = 1.9.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.CXD.ReadFreshTest;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

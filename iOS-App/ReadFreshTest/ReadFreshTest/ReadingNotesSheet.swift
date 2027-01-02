@@ -8,17 +8,19 @@ final class ReadingNote {
     var section: String
     var text: String
     var excerpt: String?
+    var colorValue: String?
     var modifiedAt: Date
     var readingTitle: String?
     var readingWeek: String?
     var readingDate: Date?
 
-    init(messageID: String, section: String, text: String, excerpt: String? = nil, origin: ReadingNoteOrigin? = nil) {
+    init(messageID: String, section: String, text: String, excerpt: String? = nil, origin: ReadingNoteOrigin? = nil, colorValue: String? = nil) {
         backupID = UUID()
         self.messageID = messageID
         self.section = section
         self.text = text
         self.excerpt = excerpt
+        self.colorValue = colorValue
         self.modifiedAt = .now
         readingTitle = origin?.title
         readingWeek = origin?.week
@@ -198,6 +200,7 @@ private struct ReadingNotesLibraryList: View {
     @State private var dateFilter: ReadingNoteDateFilter = .all
     @State private var showsDatePicker = false
     @State private var showsSourcePicker = false
+    @State private var showsHighlightManagement = false
     @State private var catalog: (sources: [ReadingNoteSource], byID: [String: ReadingNoteSource]) = ([], [:])
 
     private struct WeekGroup: Identifiable {
@@ -301,6 +304,12 @@ private struct ReadingNotesLibraryList: View {
                     Label("新增筆記", systemImage: "square.and.pencil")
                 }
                 .disabled(catalog.sources.isEmpty)
+
+                Menu {
+                    Button("管理重點", systemImage: "highlighter") { showsHighlightManagement = true }
+                } label: {
+                    Label("更多筆記功能", systemImage: "ellipsis.circle")
+                }
             }
         }
         .task(id: reads.map(\.id)) {
@@ -324,6 +333,9 @@ private struct ReadingNotesLibraryList: View {
             ReadingNoteSourcePicker(sources: catalog.sources) {
                 showsSourcePicker = false
             }
+        }
+        .navigationDestination(isPresented: $showsHighlightManagement) {
+            ReadingHighlightManagement()
         }
         .sheet(isPresented: $showsDatePicker) {
             ReadingNoteDatePicker(current: dateFilter) { dateFilter = $0 }
@@ -420,9 +432,18 @@ private struct ReadingNoteWeekDetail: View {
                 if let excerpt = note.excerpt, !excerpt.isEmpty {
                     preview("摘錄", icon: "quote.opening", text: excerpt)
                 }
-                Text(note.modifiedAt.formatted(.dateTime.month(.defaultDigits).day().locale(Locale(identifier: "zh_TW"))))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if let color = ReadingAnnotationColor(note.colorValue) {
+                        Circle()
+                            .fill(color.swatch)
+                            .overlay { Circle().strokeBorder(Color.primary.opacity(0.35)) }
+                            .frame(width: 10, height: 10)
+                            .accessibilityLabel("筆記顏色：\(color.title)")
+                    }
+                    Text(note.modifiedAt.formatted(.dateTime.month(.defaultDigits).day().locale(Locale(identifier: "zh_TW"))))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 4)
         }
@@ -612,6 +633,7 @@ private struct ReadingNoteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var draft: String
+    @State private var colorValue: String?
     @State private var showsSaveError = false
 
     private var excerpt: String? {
@@ -623,6 +645,7 @@ private struct ReadingNoteEditor: View {
         self.note = note
         self.onSaved = onSaved
         _draft = State(initialValue: note?.text ?? "")
+        _colorValue = State(initialValue: ReadingAnnotationColor(note?.colorValue)?.value)
     }
 
     var body: some View {
@@ -639,6 +662,9 @@ private struct ReadingNoteEditor: View {
                     .accessibilityLabel("筆記內容")
             } header: {
                 Text("\(scope.origin.heading) · \(scope.section)")
+            }
+            Section("筆記顏色") {
+                ReadingAnnotationPalette(selection: $colorValue, allowsNoColor: true)
             }
         }
         .navigationTitle(note == nil ? "新增筆記" : "編輯筆記")
@@ -662,6 +688,7 @@ private struct ReadingNoteEditor: View {
         if let note {
             note.messageID = scope.messageID
             note.text = text
+            note.colorValue = colorValue
             note.modifiedAt = .now
             if scope.origin.date != nil {
                 note.readingTitle = scope.origin.title
@@ -670,7 +697,7 @@ private struct ReadingNoteEditor: View {
             }
         } else {
             context.insert(ReadingNote(messageID: scope.messageID, section: scope.section, text: text,
-                                       excerpt: excerpt, origin: scope.origin))
+                                       excerpt: excerpt, origin: scope.origin, colorValue: colorValue))
         }
         do {
             try ReadingAnnotationStore.save(context)

@@ -23,13 +23,15 @@ struct PastMessage: View {
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
-            PastMessageList(reads: ReadingWeek.archivedReads(from: reads, at: timeline.date))
+            PastMessageList(reads: ReadingWeek.archivedReads(from: reads, at: timeline.date), searchableReads: reads)
         }
     }
 }
 
 private struct PastMessageList: View {
     let reads: [ReadData_v2]
+    let searchableReads: [ReadData_v2]
+    @State private var showsSearch = false
     
     @State private var trainNamePicker = "預設"
     @State private var yearPicker = "預設"
@@ -164,12 +166,17 @@ private struct PastMessageList: View {
     var body: some View {
         NavigationStack {
             if uniqueReads.isEmpty {
-                List {
-                    ContentUnavailableView(
-                        "沒有資料",
-                        systemImage: "swiftdata",
-                        description: Text("請開啟網路後重啟App，或等待資料更新，謝謝～\n\n下拉可刷新頁面")
-                    )
+                VStack {
+                    ReadingSearchButton { showsSearch = true }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal)
+                    List {
+                        ContentUnavailableView(
+                            "沒有資料",
+                            systemImage: "swiftdata",
+                            description: Text("請開啟網路後重啟App，或等待資料更新，謝謝～\n\n下拉可刷新頁面")
+                        )
+                    }
                 }
             } else {
                 
@@ -193,6 +200,10 @@ private struct PastMessageList: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    ReadingSearchButton { showsSearch = true }
+                }
                 .padding()
                 .onChange(of: trainNamePicker) {
                     if yearPicker != "預設" && trainNamePicker == "預設" {
@@ -291,6 +302,9 @@ private struct PastMessageList: View {
 //                .listStyle(GroupedListStyle())
                                 
             }
+        }
+        .sheet(isPresented: $showsSearch) {
+            ReadingSearchView(reads: searchableReads, initialScope: .past)
         }
     }
 }

@@ -1,3 +1,32 @@
+# macOS and Xcode user state
 .DS_Store
-__pycache__
-iOS-App/ReadFreshTest/ReadFreshTest.xcodeproj/project.xcworkspace/xcuserdata/*
+xcuserdata/
+*.xcuserstate
+
+# Xcode and Swift build products
+DerivedData/
+build/
+.build/
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+serviceAccountKey.json
+*-firebase-adminsdk-*.json
+*.p12
+*.mobileprovision

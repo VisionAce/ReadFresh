@@ -8,6 +8,17 @@
 import SwiftUI
 
 class AutoSizingTextView: UITextView {
+    var searchHit: ReadingSearchHit? {
+        didSet {
+            guard searchHit != oldValue else { return }
+            scrolledHit = nil
+            setNeedsLayout()
+        }
+    }
+
+    private var scrolledHit: ReadingSearchHit?
+    private var searchScrollScheduled = false
+
     // 覆寫「內部內容大小」的計算方式
     override var intrinsicContentSize: CGSize {
         // 給定目前的寬度，計算出可以完整容納所有文字的「真實高度」
@@ -19,6 +30,51 @@ class AutoSizingTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         invalidateIntrinsicContentSize()
+        scheduleSearchScroll()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, searchHit != nil { setNeedsLayout() }
+    }
+
+    private func scheduleSearchScroll() {
+        guard let searchHit, searchHit != scrolledHit, !searchScrollScheduled else { return }
+        searchScrollScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            searchScrollScheduled = false
+            guard self.searchHit == searchHit else {
+                setNeedsLayout()
+                return
+            }
+            scrollToSearchHit(searchHit)
+        }
+    }
+
+    private func scrollToSearchHit(_ hit: ReadingSearchHit) {
+        let range = hit.match.range
+        guard window != nil, bounds.width > 0, let text,
+              let original = Range(range, in: text), text[original] == hit.match.originalText,
+              let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length),
+              let textRange = textRange(from: start, to: end) else { return }
+
+        var ancestor = superview
+        while ancestor != nil, !(ancestor is UIScrollView) { ancestor = ancestor?.superview }
+        guard let scrollView = ancestor as? UIScrollView, scrollView.bounds.height > 0,
+              scrollView.contentSize.height > 0 else { return }
+
+        let line = firstRect(for: textRange)
+        guard !line.isNull, !line.isEmpty, line.minY.isFinite else { return }
+
+        let point = convert(CGPoint(x: line.midX, y: line.midY), to: scrollView)
+        let insets = scrollView.adjustedContentInset
+        let top = -insets.top
+        let bottom = max(top, scrollView.contentSize.height - scrollView.bounds.height + insets.bottom)
+        let offset = point.y - scrollView.bounds.height * 0.45
+        scrolledHit = hit
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(offset, top), bottom)), animated: false)
     }
 }
 
@@ -31,15 +87,22 @@ struct SelectableText: UIViewRepresentable {
     var lineSpacing: Double
     var isSelectable = true
     var onAddNote: ((String) -> Void)? = nil
-    var highlightRanges: [NSRange] = []
-    var onToggleHighlight: (([NSRange]) -> Void)? = nil
-
-    private static let highlightColor = UIColor { traits in
-        if traits.userInterfaceStyle == .dark {
-            return UIColor(red: 0.42, green: 0.29, blue: 0.05, alpha: 1)
-        }
-        return UIColor(red: 1, green: 0.87, blue: 0.46, alpha: 1)
+    struct HighlightMark {
+        let range: NSRange
+        let colorValue: String?
     }
+
+    enum HighlightAction {
+        case applyDefaultColor
+        case chooseColor
+    }
+
+    var highlightMarks: [HighlightMark] = []
+    var searchMatches: [ReadingSearchLocation.Match] = []
+    var searchHit: ReadingSearchHit?
+    var defaultHighlightColor: ReadingAnnotationColor?
+    var onHighlight: (([NSRange], HighlightAction) -> Void)? = nil
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -68,9 +131,10 @@ struct SelectableText: UIViewRepresentable {
             uiView.isSelectable = isSelectable
         }
         context.coordinator.onAddNote = onAddNote
-        context.coordinator.highlightRanges = highlightRanges
-        context.coordinator.onToggleHighlight = onToggleHighlight
-        uiView.delegate = isSelectable && (onAddNote != nil || onToggleHighlight != nil) ? context.coordinator : nil
+        context.coordinator.onHighlight = onHighlight
+        context.coordinator.defaultHighlightColor = defaultHighlightColor
+        context.coordinator.highlightMarks = highlightMarks
+        uiView.delegate = isSelectable && (onAddNote != nil || onHighlight != nil) ? context.coordinator : nil
 
         // 先準備好新的段落樣式與屬性
         let paragraphStyle = NSMutableParagraphStyle()
@@ -84,10 +148,32 @@ struct SelectableText: UIViewRepresentable {
         
         // 產出新的富文本
         let newAttributedText = NSMutableAttributedString(string: text, attributes: attributes)
-        for range in highlightRanges where Range(range, in: text) != nil {
-            newAttributedText.addAttribute(.backgroundColor, value: Self.highlightColor, range: range)
+        for mark in highlightMarks where Range(mark.range, in: text) != nil {
+            let background = ReadingAnnotationColor.highlightBackground(mark.colorValue, dark: colorScheme == .dark)
+            newAttributedText.addAttribute(.backgroundColor, value: background, range: mark.range)
         }
         
+        let focusedMatch = searchHit?.match
+        let orderedMatches = searchMatches.filter { $0 != focusedMatch } + (focusedMatch.map { [$0] } ?? [])
+        for match in orderedMatches {
+            guard let range = Range(match.range, in: text), text[range] == match.originalText else { continue }
+            let isFocused = focusedMatch == match
+            let dark = colorScheme == .dark
+            let background: UIColor
+            if isFocused {
+                background = UIColor(red: 1, green: 0.64, blue: 0.20, alpha: 1)
+            } else {
+                background = dark ? UIColor(red: 0.43, green: 0.29, blue: 0.06, alpha: 1)
+                                  : UIColor(red: 1, green: 0.92, blue: 0.55, alpha: 1)
+            }
+            newAttributedText.addAttributes([
+                .backgroundColor: background,
+                .foregroundColor: dark && !isFocused ? UIColor.white : UIColor.black,
+                .font: UIFont.boldSystemFont(ofSize: CGFloat(fontSize)),
+                .underlineStyle: isFocused ? NSUnderlineStyle.single.rawValue : 0
+            ], range: match.range)
+        }
+
         // 【關鍵判斷】比對「目前的富文本」和「新的富文本」是否完全一致
         // 這樣不管是文字改變、字體改變、還是行距改變，只要有不同就會觸發更新
         if uiView.attributedText != newAttributedText {
@@ -95,12 +181,14 @@ struct SelectableText: UIViewRepresentable {
             // 通知系統重新計算高度
             uiView.invalidateIntrinsicContentSize()
         }
+        uiView.searchHit = searchHit
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
+        var highlightMarks: [HighlightMark] = []
         var onAddNote: ((String) -> Void)?
-        var highlightRanges: [NSRange] = []
-        var onToggleHighlight: (([NSRange]) -> Void)?
+        var onHighlight: (([NSRange], HighlightAction) -> Void)?
+        var defaultHighlightColor: ReadingAnnotationColor?
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
@@ -127,14 +215,24 @@ struct SelectableText: UIViewRepresentable {
                     onAddNote(excerpt)
                 })
             }
-            if let onToggleHighlight {
-                let overlapsHighlight = selectedRanges.contains { selection in
-                    highlightRanges.contains { NSIntersectionRange(selection, $0).length > 0 }
+            if let onHighlight {
+                let overlapsHighlight = highlightMarks.contains { mark in
+                    selectedRanges.contains { NSIntersectionRange(mark.range, $0).length > 0 }
                 }
-                let title = overlapsHighlight ? "取消畫重點" : "畫重點"
-                actions.append(UIAction(title: title, image: UIImage(systemName: "highlighter")) { _ in
+                if !overlapsHighlight {
+                    let color = defaultHighlightColor
+                    let title = color.map { "畫重點 · \($0.title)" } ?? "畫重點"
+                    let image = color?.menuSwatch(dark: textView.traitCollection.userInterfaceStyle == .dark)
+                        ?? UIImage(systemName: "highlighter")
+                    actions.append(UIAction(title: title, image: image) { _ in
+                        textView.resignFirstResponder()
+                        onHighlight(selectedRanges, .applyDefaultColor)
+                    })
+                }
+                let title = overlapsHighlight ? "編輯重點" : "選擇重點顏色"
+                actions.append(UIAction(title: title, image: UIImage(systemName: "paintpalette")) { _ in
                     textView.resignFirstResponder()
-                    onToggleHighlight(selectedRanges)
+                    onHighlight(selectedRanges, .chooseColor)
                 })
             }
             guard !actions.isEmpty else { return nil }

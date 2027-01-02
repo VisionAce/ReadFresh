@@ -11,6 +11,8 @@ import SwiftData
 struct DayMessageView: View {
     let read: ReadData_v2
     let dayPicker: String
+    let searchMatches: [ReadingParagraph.ID: [ReadingSearchLocation.Match]]
+    let searchHit: ReadingSearchHit?
     let onAddNote: (String) -> Void
     @Environment(\.modelContext) private var modelContext
     @State private var readingIdentity: ReadingMessageIdentity?
@@ -38,9 +40,13 @@ struct DayMessageView: View {
             }
     }
     
-    init(read: ReadData_v2, dayPicker: String, onAddNote: @escaping (String) -> Void) {
+    init(read: ReadData_v2, dayPicker: String,
+         searchMatches: [ReadingParagraph.ID: [ReadingSearchLocation.Match]] = [:],
+         searchHit: ReadingSearchHit? = nil, onAddNote: @escaping (String) -> Void) {
         self.read = read
         self.dayPicker = dayPicker
+        self.searchMatches = searchMatches
+        self.searchHit = searchHit
         self.onAddNote = onAddNote
         //This changes the "thumb" that selects between items
         UISegmentedControl.appearance().selectedSegmentTintColor = colorData.uiColor
@@ -58,22 +64,9 @@ struct DayMessageView: View {
         UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor : UIColor.white], for: .selected)
     }
     
-    private var paragraphs: [ReadingParagraph] {
-        let isOutline = dayPicker == "綱要"
-        let pages = isOutline ? read.outline : read.day_messages.filter { $0.day == dayPicker }.flatMap(\.data)
-        return pages.enumerated().flatMap { pageIndex, page -> [ReadingParagraph] in
-            let firstIndex = page.context.firstIndex { $0.contains(isOutline ? "詩歌：" : "晨興餧養") }
-            guard let start = firstIndex ?? (isOutline ? 0 : nil) else { return [] }
-            return (start..<page.context.count).map { index in
-                ReadingParagraph(id: .init(page: page.page, pageIndex: pageIndex, paragraphIndex: index),
-                                 text: "\(page.context[index])\n")
-            }
-        }
-    }
-
     var body: some View {
-        let content = ReadingParagraphs(paragraphs: paragraphs, documentID: read.id, fontSize: fontSize, lineSpacing: lineSpacingSize,
-                                        fixesVerticalSize: dayPicker != "綱要", onAddNote: onAddNote)
+        let content = ReadingParagraphs(paragraphs: read.readingParagraphs(in: dayPicker), documentID: read.id, fontSize: fontSize, lineSpacing: lineSpacingSize,
+                                        fixesVerticalSize: dayPicker != "綱要", onAddNote: onAddNote, searchMatches: searchMatches, searchHit: searchHit)
         Group {
             if let readingIdentity, readingIdentity.documentID == read.id,
                case .success(let container) = ReadingAnnotationStore.container {
@@ -93,6 +86,17 @@ struct DayMessageView: View {
     }
 }
 
-//#Preview {
-//    DayMessageView(reads: [])
-//}
+extension ReadData_v2 {
+    func readingParagraphs(in dayPicker: String) -> [ReadingParagraph] {
+        let isOutline = dayPicker == "綱要"
+        let pages = isOutline ? outline : day_messages.filter { $0.day == dayPicker }.flatMap(\.data)
+        return pages.enumerated().flatMap { pageIndex, page -> [ReadingParagraph] in
+            let firstIndex = page.context.firstIndex { $0.contains(isOutline ? "詩歌：" : "晨興餧養") }
+            guard let start = firstIndex ?? (isOutline ? 0 : nil) else { return [] }
+            return (start..<page.context.count).map { index in
+                ReadingParagraph(id: .init(page: page.page, pageIndex: pageIndex, paragraphIndex: index),
+                                 text: "\(page.context[index])\n")
+            }
+        }
+    }
+}

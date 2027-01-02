@@ -71,6 +71,7 @@ enum ReadingWeek {
 struct MessageView: View {
     let reads: [ReadData_v2]
     @State private var weekPickerIndex = 0
+    @State private var showsSearch = false
 
     var body: some View {
         NavigationStack {
@@ -78,6 +79,27 @@ struct MessageView: View {
                 let currentReads = ReadingWeek.displayedReads(from: reads, at: timeline.date)
                 let index = currentReads.indices.contains(weekPickerIndex) ? weekPickerIndex : 0
                 VStack {
+                    HStack(spacing: 4) {
+                        if currentReads.isEmpty {
+                            Spacer()
+                        } else if currentReads.count == 1 {
+                            Text(currentReads[index].section_number)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 31)
+                                .background(ColorData().themeColor, in: Capsule())
+                        } else if Set(currentReads.map(\.section_number)).count < currentReads.count {
+                            weekPicker(currentReads, index: index, showsTopic: true)
+                                .pickerStyle(.menu)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            weekPicker(currentReads, index: index, showsTopic: false)
+                                .pickerStyle(.palette)
+                        }
+                        ReadingSearchButton { showsSearch = true }
+                    }
+                    .padding(.horizontal)
+
                     if currentReads.isEmpty {
                         List {
                             ContentUnavailableView(
@@ -87,20 +109,25 @@ struct MessageView: View {
                             )
                         }
                     } else {
-                        Picker("Week", selection: Binding(get: { index }, set: { weekPickerIndex = $0 })) {
-                            ForEach(currentReads.indices, id: \.self) { index in
-                                Text(currentReads[index].section_number)
-                            }
-                        }
-                        .pickerStyle(.palette)
-                        .padding(.horizontal)
-
                         GeometryReader { geometry in
                             ArticleView(size: geometry.size, safeArea: geometry.safeAreaInsets, read: currentReads[index])
                                 .ignoresSafeArea(.all, edges: .top)
                         }
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showsSearch) {
+            ReadingSearchView(reads: reads, initialScope: .current)
+        }
+    }
+
+    private func weekPicker(_ reads: [ReadData_v2], index: Int, showsTopic: Bool) -> some View {
+        Picker("週次", selection: Binding(get: { index }, set: { weekPickerIndex = $0 })) {
+            ForEach(reads.indices, id: \.self) { offset in
+                let read = reads[offset]
+                Text(showsTopic ? "\(read.section_number) · \(read.training_topic)" : read.section_number)
+                    .tag(offset)
             }
         }
     }

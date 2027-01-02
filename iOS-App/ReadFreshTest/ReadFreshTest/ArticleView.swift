@@ -15,13 +15,25 @@ struct ArticleView: View {
     @Environment(\.modelContext) private var modelContext
     /// View Properties
     @State private var offsetY: CGFloat = 0
-    @State private var dayPicker = "綱要"
+    @State private var dayPicker: String
+    let searchHit: ReadingSearchHit?
+    let searchMatches: [ReadingSearchPassage: [ReadingParagraph.ID: [ReadingSearchLocation.Match]]]
     @State private var notesScope: ReadingNoteScope?
     @AppStorage(UserDefaultsDataKeys.fontSize) private var fontSize: Double = 18.0
     @AppStorage(UserDefaultsDataKeys.toggleDarkMode) private var toggleDarkMode = false
     
     @State private var colorData = ColorData()
     
+    init(size: CGSize, safeArea: EdgeInsets, read: ReadData_v2, searchHit: ReadingSearchHit? = nil,
+         searchMatches: [ReadingSearchPassage: [ReadingParagraph.ID: [ReadingSearchLocation.Match]]] = [:]) {
+        self.size = size
+        self.safeArea = safeArea
+        self.read = read
+        self.searchHit = searchHit
+        self.searchMatches = searchMatches
+        _dayPicker = State(initialValue: searchHit?.section ?? "綱要")
+    }
+
     var days: [String] {
         var res = ["綱要"]
         for title in read.day_messages {
@@ -46,7 +58,10 @@ struct ArticleView: View {
                             .padding(.bottom)
                             .zIndex(1000)
 
-                        DayMessageView(read: read, dayPicker: dayPicker) { excerpt in
+                        let passage = ReadingSearchPassage(documentID: read.id, section: dayPicker)
+                        DayMessageView(read: read, dayPicker: dayPicker,
+                                       searchMatches: searchMatches[passage] ?? [:],
+                                       searchHit: searchHit?.section == dayPicker ? searchHit : nil) { excerpt in
                             openNotes(excerpt: excerpt)
                         }
                             .frame(maxWidth: 600, alignment: .leading)
@@ -72,6 +87,7 @@ struct ArticleView: View {
                         }
                     }
                     .onChange(of: dayPicker) {
+                        guard searchHit?.section != dayPicker else { return }
                         withAnimation {
                             scrollProxy.scrollTo(ViewIDKeys.scrollviewID, anchor: .top)
                             DispatchQueue.main.async {
@@ -79,6 +95,9 @@ struct ArticleView: View {
                             }
                         }
                     }
+                }
+                .onChange(of: searchHit) {
+                    if let searchHit { dayPicker = searchHit.section }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     Button {
@@ -97,7 +116,7 @@ struct ArticleView: View {
                     }
                     .accessibilityLabel("回到頂端")
                     .padding(.trailing, 5)
-                    .padding(.bottom, 50)
+                    .padding(.bottom, searchHit == nil ? 50 : 0)
                 }
             }
         .font(.system(size: fontSize))

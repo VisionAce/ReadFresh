@@ -12,6 +12,9 @@ struct SettingView: View {
     @AppStorage(UserDefaultsDataKeys.fontSize) private var fontSize: Double = 18.0
     @AppStorage(UserDefaultsDataKeys.lineSpacingSize) private var lineSpacingSize: Double = 8.0
     
+    @AppStorage(ReadingAnnotationColor.highlightDefaultKey)
+    private var highlightDefault = ReadingAnnotationColor.highlightDefaultValue
+
     @State private var color: Color = Color.brown
     @State private var colorData = ColorData()
     
@@ -39,6 +42,17 @@ struct SettingView: View {
                         }
                 }
                 
+                Section {
+                    ReadingAnnotationPalette(selection: Binding(
+                        get: { ReadingAnnotationColor.effectiveHighlightValue(highlightDefault) },
+                        set: { if let value = $0 { highlightDefault = value } }
+                    ))
+                } header: {
+                    Text("預設重點顏色")
+                } footer: {
+                    Text("在正文點「畫重點」時，新標記會使用這個顏色。")
+                }
+
                 Section("關於") {
                     NavigationLink("關於＆聯絡方式", destination: AboutView())
                         .padding(.horizontal)
